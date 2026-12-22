@@ -62,7 +62,7 @@ describe('ジャンプと技', () => {
   });
   it('1回転をちょうどで止めると成功し、速さが残る', () => {
     const before = run(none, 5).speed;
-    const r = jump(1, (t) => ({ spin: t < 0.9, grab: true }));
+    const r = jump(1, (t) => ({ spin: t < (Math.PI * 2) / CONFIG.spinRate, grab: true }));
     expect(r.turned).toBeCloseTo(Math.PI * 2, 0);
     expect(r.s.crash).toBe(0);
     expect(r.s.grab).toBe(false);
@@ -73,7 +73,7 @@ describe('ジャンプと技', () => {
     expect(jump(1, () => ({ spin: true, steer: 1 })).turned).toBeGreaterThan(3);
   });
   it('半回転なら後ろ向きのまま滑れる', () => {
-    const { s } = jump(1, (t) => ({ spin: t < 0.45 }));
+    const { s } = jump(1, (t) => ({ spin: t < Math.PI / CONFIG.spinRate }));
     expect(s.crash).toBe(0);
     run(none, 1, s);
     expect(Math.cos(s.spin)).toBeCloseTo(-1, 2);
@@ -85,8 +85,10 @@ describe('ジャンプと技', () => {
     run(none, 0.05, s);
     expect(Math.abs(misalign(s.spin))).toBeGreaterThan(CONFIG.landTolerance);
     expect(s.crash).toBeGreaterThan(0);
-    run({ jump: true }, 1, s);
-    expect(s.speed).toBeLessThan(CONFIG.minSpeed);
+    const before = s.speed;
+    run({ jump: true }, CONFIG.crashTime * 0.8, s);
+    expect(s.crash).toBeGreaterThan(0);
+    expect(s.speed).toBeLessThan(before * 0.4);
     run(none, 2, s);
     expect(s.crash).toBe(0);
     expect(s.air).toBe(false);

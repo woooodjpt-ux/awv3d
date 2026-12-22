@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CONFIG } from './game/config.ts';
 import { createState, step } from './game/sim.ts';
 import { heightAt } from './game/terrain.ts';
 import { createControls } from './input/controls.ts';
@@ -98,6 +99,11 @@ let squash = 0; // 着地の沈み込み
 let airy = 0;
 let grab = 0;
 let fall = 0;
+let flail = 0;
+let rise = 0;
+let jolt = 0; // 転んで体を打ったときの、カメラの揺れ
+let hits = 0; // 転がる間に、体を打った回数
+let lean = 1; // どちら側へひねって転がるか
 let back = 0;
 let wasAir = false;
 let burst = 0; // これから舞わせる着地の雪の量
@@ -147,7 +153,14 @@ function draw(dt: number) {
   crouch += (Math.max(state.charge * 0.95, squash) - crouch) * ease(landed ? 60 : 16);
   airy += (Number(state.air) - airy) * ease(9);
   grab += (Number(state.grab) - grab) * ease(13);
-  fall += (Number(state.crash > 0.55) - fall) * ease(down ? 11 : 6);
+  // 転倒：板が引っかかって前へ投げ出され、転がり、滑って、手をついて起き上がる
+  const since = CONFIG.crashTime - state.crash;
+  const roll = down ? Math.min(1, since / CONFIG.tumbleTime) : 1; // 転がりの進み具合
+  const big = state.hit > CONFIG.tumbleSpeed;
+  const rising = down && state.crash < CONFIG.riseTime;
+  flail += (Number(down && roll < (big ? 0.58 : 0.35)) - flail) * ease(16);
+  fall += (Number(down && !rising) - fall) * ease(down ? 9 : 6);
+  rise += (Number(rising && state.crash > 0.22) - rise) * ease(11);
   const spin = state.spin + state.spinV * acc;
   const facing = Math.cos(spin); // 1 は前向き、-1 は後ろ向き
   if (riding) back += (Number(facing < 0) - back) * ease(7);
@@ -168,16 +181,27 @@ function draw(dt: number) {
   const skid = brake * 1.15 * facing + steer * 0.16;
   rider.setPose({
     steer: steer * facing, bank: bank * facing - brake * 0.3 + state.spinV * 0.03 * airy, tuck, brake, bob: bob * (1 - airy),
-    crouch, air: airy, grab, fall, back, time: state.time,
+    crouch, air: airy, grab, fall, flail, rise, back, time: state.time,
   });
-  rider.object.position.copy(at);
-  rider.object.quaternion.setFromUnitVectors(UP, normal).multiply(q.setFromAxisAngle(UP, -(state.heading + skid + spin)));
-
-  // 跡と粉雪
   const fwd = new THREE.Vector3(Math.sin(state.heading), 0, -Math.cos(state.heading));
   const side = new THREE.Vector3(-fwd.z, 0, fwd.x);
+  rider.object.position.copy(at);
+  rider.object.quaternion.setFromUnitVectors(UP, normal).multiply(q.setFromAxisAngle(UP, -(state.heading + skid + spin)));
+  let hop = 0;
+  if (down && roll < 1) {
+    // 体の真ん中を軸に、進む向きへ転がる。頭と背中を打つたびに小さくはねる
+    const turn = big ? Math.PI * 2 * (1 - (1 - roll) ** 1.5) : -Math.sin(Math.PI * roll) * 0.9;
+    const wild = Math.sin(Math.PI * roll);
+    hop = big ? Math.abs(Math.sin(turn)) * 0.42 * (1 - roll * 0.6) : 0;
+    const middle = new THREE.Vector3(0, 0.45, 0).applyQuaternion(rider.object.quaternion);
+    const tumble = new THREE.Quaternion().setFromAxisAngle(side, -turn).premultiply(q.setFromAxisAngle(fwd, wild * lean * (big ? 0.75 : 0.35)));
+    rider.object.quaternion.premultiply(tumble);
+    rider.object.position.add(middle).sub(middle.clone().applyQuaternion(tumble)).addScaledVector(UP, hop + wild * 0.1);
+  }
+
+  // 跡と粉雪
   const edge = Math.min(1, Math.abs(bank) * 1.6);
-  trail.add(at.clone().addScaledVector(side, Math.sign(bank) * edge * 0.09), side, 0.13 - edge * 0.05 + brake * 0.42 + fall * 0.35, state.air ? 0 : 0.75 + edge * 0.25);
+  trail.add(at.clone().addScaledVector(side, Math.sign(bank) * edge * 0.09), side, 0.13 - edge * 0.05 + brake * 0.42 + fall * 0.35, state.air || hop > 0.12 ? 0 : 0.75 + edge * 0.25);
   const nose = new THREE.Vector3(Math.sin(state.heading + skid + spin), 0, -Math.cos(state.heading + skid + spin));
   const inside = side.clone().multiplyScalar(Math.sign(bank || 1) * edge * 0.12);
   const on = (k: number) => {
@@ -204,7 +228,19 @@ function draw(dt: number) {
   }
   puff(burst * ease(9), burstPower);
   burst *= 1 - ease(9);
-  if (down && fall > 0.3) puff(dt * 0.7 * Math.min(1, state.speed / 10), 0.7);
+  if (landed && down) {
+    jolt = 1;
+    hits = 1;
+    lean = Math.random() < 0.5 ? -1 : 1;
+  }
+  // 転がって体を打つたびに、雪が上がって画面が揺れる
+  if (down && big && hits < 3 && roll > (hits === 1 ? 0.37 : 0.9)) {
+    burst += 0.07;
+    jolt = hits === 1 ? 0.8 : 0.5;
+    hits++;
+  }
+  jolt *= 1 - ease(6);
+  if (down && hop < 0.15) puff(dt * 0.7 * Math.min(1, state.speed / 10), 0.7);
   powder.update(dt);
 
   // カメラ：低く、近く。速いほど広く見せる
@@ -217,7 +253,7 @@ function draw(dt: number) {
   const away = 3.7 - fast * 0.35 + height * 0.45;
   const cx = view.x - Math.sin(camHeading) * away + 0.25;
   const cd = view.d - Math.cos(camHeading) * away;
-  const shake = fast * 0.012;
+  const shake = fast * 0.012 + jolt * 0.07;
   const t = state.time;
   camera.position.set(cx + Math.sin(t * 31) * shake, Math.max(heightAt(cx, cd) + 0.75, view.y + 1.95 - tuck * 0.25) + Math.sin(t * 37 + 1) * shake, -cd);
   camera.up.set(Math.sin(-camRoll), Math.cos(camRoll), 0);

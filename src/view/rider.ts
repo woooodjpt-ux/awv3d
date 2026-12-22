@@ -12,7 +12,9 @@ export interface Pose {
   crouch: number; // ジャンプのためと、着地の沈み込み 0〜1
   air: number; // 空中 0〜1
   grab: number; // 板をつかむ 0〜1
-  fall: number; // 転ぶ 0〜1
+  fall: number; // 雪の上に倒れて滑る 0〜1
+  flail: number; // 転がりながら手足が投げ出される 0〜1
+  rise: number; // 手をついて起き上がる 0〜1
   back: number; // 後ろ向きに滑る 0〜1
   time: number;
 }
@@ -22,7 +24,7 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 // 板は進む向き（-z）に長い。体の正面は +x、前の手足は -z 側
 interface Key { pelvis: V; neck: V; front: V; back: V; yaw: number }
-const KEYS: Record<'ride' | 'toe' | 'heel' | 'tuck' | 'brake' | 'crouch' | 'air' | 'grab' | 'fall', Key> = {
+const KEYS: Record<'ride' | 'toe' | 'heel' | 'tuck' | 'brake' | 'crouch' | 'air' | 'grab' | 'fall' | 'flail' | 'rise', Key> = {
   ride: { pelvis: V(-0.15, 0.66, 0.04), neck: V(0.09, 1.1, -0.05), front: V(0.3, 0.86, -0.5), back: V(0.12, 0.92, 0.5), yaw: 0.45 },
   toe: { pelvis: V(-0.02, 0.6, 0.03), neck: V(0.17, 1.04, -0.05), front: V(0.52, 0.72, -0.4), back: V(0.3, 0.98, 0.5), yaw: 0.35 },
   heel: { pelvis: V(-0.3, 0.5, 0.03), neck: V(0.05, 0.92, -0.06), front: V(0.33, 0.95, -0.48), back: V(-0.12, 0.92, 0.5), yaw: 0.6 },
@@ -32,6 +34,9 @@ const KEYS: Record<'ride' | 'toe' | 'heel' | 'tuck' | 'brake' | 'crouch' | 'air'
   air: { pelvis: V(-0.17, 0.55, 0.02), neck: V(0.08, 0.98, -0.03), front: V(0.28, 1.0, -0.6), back: V(0.12, 0.98, 0.6), yaw: 0.35 },
   // 後ろの手で、両足の間のつま先側をつかむ
   grab: { pelvis: V(-0.24, 0.38, 0.03), neck: V(0.1, 0.68, 0.0), front: V(-0.02, 1.0, -0.62), back: V(0.19, 0.15, 0.06), yaw: 0.25 },
+  flail: { pelvis: V(-0.12, 0.5, 0.06), neck: V(0.16, 0.86, -0.12), front: V(0.5, 1.05, -0.5), back: V(-0.3, 1.1, 0.5), yaw: 0.2 },
+  // 後ろの手を雪について、体を押し上げる
+  rise: { pelvis: V(-0.42, 0.3, 0.04), neck: V(-0.2, 0.7, 0.1), front: V(0.28, 0.5, -0.4), back: V(-0.55, 0.1, 0.42), yaw: 0.2 },
   fall: { pelvis: V(-0.5, 0.17, 0.02), neck: V(-0.82, 0.5, 0.04), front: V(-0.6, 0.72, -0.62), back: V(-0.95, 0.12, 0.6), yaw: 0.1 },
 };
 
@@ -369,7 +374,7 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
     return { pelvis: z(k.pelvis), neck: z(k.neck), front: z(k.back), back: z(k.front), yaw: -k.yaw };
   };
 
-  const setPose = ({ steer, bank, tuck, brake, bob, crouch, air, grab, fall, back: rev, time }: Pose) => {
+  const setPose = ({ steer, bank, tuck, brake, bob, crouch, air, grab, fall, flail, rise, back: rev, time }: Pose) => {
     const s = Math.abs(steer);
     let key = mixKey(KEYS.ride, steer > 0 ? KEYS.toe : KEYS.heel, s);
     key = mixKey(key, KEYS.tuck, tuck * (1 - s * 0.45));
@@ -379,6 +384,18 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
     key = mixKey(key, KEYS.crouch, crouch);
     key = mixKey(key, KEYS.grab, grab);
     key = mixKey(key, KEYS.fall, fall);
+    if (flail > 0) {
+      const wild = KEYS.flail;
+      const swing = (f: number, p: number, a: number) => Math.sin(time * f + p) * a;
+      key = mixKey(key, {
+        pelvis: wild.pelvis.clone().add(V(swing(9, 0, 0.05), swing(11, 1, 0.06), swing(8, 2, 0.07))),
+        neck: wild.neck.clone().add(V(swing(10, 2, 0.12), swing(9, 0, 0.05), swing(12, 1, 0.12))),
+        front: wild.front.clone().add(V(swing(13, 0, 0.3), swing(11, 2, 0.28), swing(9, 1, 0.2))),
+        back: wild.back.clone().add(V(swing(12, 3, 0.32), swing(14, 1, 0.26), swing(10, 0, 0.2))),
+        yaw: wild.yaw + swing(8, 1, 0.4),
+      }, flail);
+    }
+    key = mixKey(key, KEYS.rise, rise);
     // 呼吸と、雪面の細かい揺れ
     const sway = Math.sin(time * 2.1) * 0.012;
     key.pelvis.y += bob;
@@ -396,7 +413,7 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
     roll.rotation.z = -bank;
     roll.position.y = Math.abs(Math.sin(bank)) * 0.115;
   };
-  setPose({ steer: 0, bank: 0, tuck: 0, brake: 0, bob: 0, crouch: 0, air: 0, grab: 0, fall: 0, back: 0, time: 0 });
+  setPose({ steer: 0, bank: 0, tuck: 0, brake: 0, bob: 0, crouch: 0, air: 0, grab: 0, fall: 0, flail: 0, rise: 0, back: 0, time: 0 });
   return { object, setPose };
 }
 
@@ -467,7 +484,7 @@ function createBoard(): THREE.Mesh[] {
     });
   };
   const top = new THREE.Mesh(surface(0.012, false), plain(0xffffff, 0.22, 0, { map: art('#14171c', ridges) }));
-  const base = new THREE.Mesh(surface(0, true), plain(0xffffff, 0.3, 0, { map: art('#d8622c', (g) => {
+  const base = new THREE.Mesh(surface(0, true), plain(0xffffff, 0.55, 0, { map: art('#d8622c', (g) => {
     g.fillStyle = '#f3e7d3';
     g.font = '900 170px system-ui';
     g.translate(128, 512);

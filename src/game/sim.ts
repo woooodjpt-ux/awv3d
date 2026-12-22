@@ -25,11 +25,12 @@ export interface State {
   grab: boolean;
   crash: number; // 転んでいる残り時間。0 なら転んでいない
   impact: number; // 最後の着地の強さ（m/秒）
+  hit: number; // 転んだ瞬間の速さ（m/秒）
 }
 
 export const createState = (): State => ({
   x: 0, d: 0, y: heightAt(0, 0), heading: 0, speed: CONFIG.startSpeed, time: 0,
-  air: false, vy: 0, charge: 0, spin: 0, spinV: 0, spinDir: 1, grab: false, crash: 0, impact: 0,
+  air: false, vy: 0, charge: 0, spin: 0, spinV: 0, spinDir: 1, grab: false, crash: 0, impact: 0, hit: 0,
 });
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -69,7 +70,10 @@ function fly(s: State, input: Input, dt: number): void {
   s.y = ground;
   s.air = s.grab = false;
   s.vy = s.spinV = 0;
-  if (Math.abs(misalign(s.spin)) > CONFIG.landTolerance) s.crash = CONFIG.crashTime;
+  if (Math.abs(misalign(s.spin)) > CONFIG.landTolerance) {
+    s.crash = CONFIG.crashTime;
+    s.hit = s.speed;
+  }
 }
 
 function slide(s: State, input: Input, dt: number): void {
@@ -112,7 +116,7 @@ function tumble(s: State, dt: number): void {
   s.heading *= Math.exp(-2 * dt);
   // 起き上がりながら、前向きに戻る
   const front = Math.round(s.spin / (2 * Math.PI)) * 2 * Math.PI;
-  if (s.crash < CONFIG.crashTime * 0.5) s.spin += (front - s.spin) * (1 - Math.exp(-8 * dt));
+  if (s.crash < CONFIG.riseTime + 0.2) s.spin += (front - s.spin) * (1 - Math.exp(-8 * dt));
   if (s.crash === 0) {
     s.spin = front;
     s.speed = Math.max(CONFIG.minSpeed, s.speed);
