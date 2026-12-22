@@ -23,23 +23,43 @@ export interface State {
   spin: number; // 進む向きに対する板の回転。πの倍数ならまっすぐ（奇数倍は後ろ向き）
   spinV: number;
   spinDir: number;
+  late: boolean; // 着地寸前に入った
+  reckless: boolean; // 着地寸前まで回し続け、そのままだと板が横向きで着く。もう助けない
   grab: boolean;
   crash: number; // 転んでいる残り時間。0 なら転んでいない
   impact: number; // 最後の着地の強さ（m/秒）
   hit: number; // 転んだ瞬間の速さ（m/秒）
   climb: number; // 滑っているときの上下の速さ。台の先から飛び出す勢いになる
   finish: number; // ゴールした時刻。0 ならまだ
+  gate: number; // 次に通る旗門の番号（コース全体で）
+  passed: number; // 今の区間で通れた旗門の数
+  gatesPassed: number; // 全部で通れた旗門の数
+  gateOk: boolean; // 最後の旗門を通れたか
 }
 
 export const createState = (): State => ({
   x: 0, d: 0, y: heightAt(0, 0), heading: 0, speed: CONFIG.startSpeed, time: 0,
-  air: false, vy: 0, charge: 0, spin: 0, spinV: 0, spinDir: 1, grab: false, crash: 0, impact: 0, hit: 0, climb: 0, finish: 0,
+  air: false, vy: 0, charge: 0, spin: 0, spinV: 0, spinDir: 1, late: false, reckless: false, grab: false, crash: 0, impact: 0, hit: 0, climb: 0, finish: 0, gate: 0, passed: 0, gatesPassed: 0, gateOk: false,
 });
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** 板がまっすぐな向き（前か後ろ）から、どれだけずれているか */
 export const misalign = (spin: number) => spin - Math.round(spin / Math.PI) * Math.PI;
+
+/** 空中で離したときに戻る向き。前を優先し、ほぼ後ろ向きのときだけ後ろにそろえる */
+const settle = (spin: number) => {
+  const front = Math.round(spin / (2 * Math.PI)) * 2 * Math.PI;
+  const off = spin - front;
+  return Math.abs(off) < CONFIG.frontBias ? front : front + Math.sign(off) * Math.PI;
+};
+
+/** あと何秒で着地するか（目安） */
+const timeToLand = (s: State) => {
+  const v = s.vy + Math.tan(CONFIG.slope) * Math.cos(s.heading) * s.speed;
+  const h = Math.max(0, s.y - heightAt(s.x, s.d));
+  return (v + Math.sqrt(v * v + 2 * CONFIG.airGravity * h)) / CONFIG.airGravity;
+};
 
 /** 進む向きに少し進んだときの、雪面の上下の速さ */
 const groundRate = (s: State) => {
@@ -81,9 +101,19 @@ function bump(s: State): boolean {
 
 function fly(s: State, input: Input, dt: number): void {
   if (Math.abs(input.steer) > 0.25) s.spinDir = Math.sign(input.steer);
-  s.spinV += ((input.spin ? s.spinDir * CONFIG.spinRate : 0) - s.spinV) * (1 - Math.exp(-CONFIG.spinEase * dt));
+  const left = timeToLand(s);
+  if (!s.late && left < CONFIG.landHelp) {
+    s.late = true;
+    s.reckless = input.spin && Math.abs(misalign(s.spin + s.spinV * left)) > CONFIG.helpLimit;
+  }
+  const spinning = input.spin && (!s.late || s.reckless);
+  s.spinV += ((spinning ? s.spinDir * CONFIG.spinRate : 0) - s.spinV) * (1 - Math.exp(-CONFIG.spinEase * dt));
   s.spin += s.spinV * dt;
-  if (!input.spin) s.spin -= clamp(misalign(s.spin), -CONFIG.spinAssist * dt, CONFIG.spinAssist * dt);
+  if (!spinning && !s.reckless) {
+    // 回る勢いが残っている間は弱く、おさまるにつれて強くそろえる
+    const pull = CONFIG.spinAssist * Math.max(0.35, 1 - Math.abs(s.spinV) / CONFIG.spinRate) * dt;
+    s.spin += clamp(settle(s.spin) - s.spin, -pull, pull);
+  }
   s.grab = input.grab;
   s.vy -= CONFIG.airGravity * dt;
   s.y += s.vy * dt;
@@ -150,6 +180,7 @@ function leap(s: State, kicker: boolean): void {
   s.vy = Math.min(slope + CONFIG.kickerMax, Math.max(slope, s.climb)) + pop * (kicker ? CONFIG.kickerPop : 1);
   s.charge = 0;
   s.air = true;
+  s.late = s.reckless = false;
 }
 
 function tumble(s: State, dt: number): void {
@@ -172,6 +203,19 @@ function tumble(s: State, dt: number): void {
   s.y = Math.max(ground, s.y + s.vy * dt);
 }
 
+/** 旗門を通ったか、外したかを数える。外しても転ばない */
+function countGates(s: State): void {
+  for (let g = course.gates[s.gate]; g && g.d <= s.d; g = course.gates[s.gate]) {
+    if (g.n === 0) s.passed = 0;
+    s.gateOk = Math.abs(s.x - g.x) <= CONFIG.gateHalf + 0.2;
+    if (s.gateOk) {
+      s.passed++;
+      s.gatesPassed++;
+    }
+    s.gate++;
+  }
+}
+
 const STOP: Input = { steer: 0, lean: -1, jump: false, spin: false, grab: false };
 
 export function step(s: State, player: Input, dt: number): void {
@@ -181,5 +225,6 @@ export function step(s: State, player: Input, dt: number): void {
   else if (s.air) fly(s, input, dt);
   else slide(s, input, dt);
   s.time += dt;
+  countGates(s);
   if (!s.finish && s.d >= CONFIG.goal) s.finish = s.time;
 }

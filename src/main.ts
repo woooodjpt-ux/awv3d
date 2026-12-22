@@ -4,7 +4,8 @@ import { createState, step } from './game/sim.ts';
 import { baseAt, heightAt } from './game/terrain.ts';
 import { createControls } from './input/controls.ts';
 import { createCloudSea, createSky, installHaze, SUN } from './view/atmosphere.ts';
-import { createGoal, createKickers, createObstacles } from './view/course.ts';
+import { course } from './game/course.ts';
+import { createGates, createGoal, createKickers, createObstacles } from './view/course.ts';
 import { createPost } from './view/post.ts';
 import { HIGH, Q } from './view/quality.ts';
 import { createRider } from './view/rider.ts';
@@ -48,6 +49,7 @@ const trees = createTrees(renderer, scene);
 const rocks = createRocks(scene);
 createKickers(scene, createSnowMaterial(nor, rough, true));
 createGoal(scene);
+const gates = createGates(scene);
 const obstacles = createObstacles(scene, trees, rocks);
 const mountains = createMountains(scene, CLOUDS);
 const clouds = createCloudSea(scene, CLOUDS);
@@ -65,7 +67,10 @@ const speedEl = document.getElementById('speed')!;
 const distEl = document.getElementById('dist')!;
 const jumpEl = document.getElementById('jump')!;
 const hint = document.getElementById('hint')!;
-if (!window.matchMedia('(pointer: coarse)').matches) hint.textContent = '← → 曲がる　↑ 加速　↓ ブレーキ　スペース ジャンプ（長押しで高く）　空中で D 回転・F グラブ';
+// パソコンでは、操作の案内をいつも出しておく。スマホはボタンがあるので、最初に跳んだら消す
+const keyboard = !window.matchMedia('(pointer: coarse)').matches;
+if (keyboard)
+  hint.innerHTML = '<span><kbd>←</kbd> <kbd>→</kbd> 曲がる</span><span><kbd>↑</kbd> 加速</span><span><kbd>↓</kbd> ブレーキ</span><span><kbd>スペース</kbd> ジャンプ（長押しで高く）</span><span>空中で <kbd>D</kbd> 回転</span><span>空中で <kbd>F</kbd> グラブ</span>';
 
 let ratio = Math.min(window.devicePixelRatio, Q.pixelRatio);
 const resize = () => {
@@ -277,6 +282,8 @@ function draw(dt: number) {
   trees.update(ad);
   rocks.update(ad);
   obstacles.update(ad);
+  gates.update(ax, ad, at.y - floor, dt);
+  showGates();
   mountains.position.set(camera.position.x, camera.position.y, camera.position.z);
   clouds.mesh.position.set(camera.position.x, camera.position.y + CLOUDS, camera.position.z);
   clouds.offset.value.set(camera.position.x, camera.position.z);
@@ -299,9 +306,40 @@ function draw(dt: number) {
   if (state.finish && !shown) showResult();
   jumpEl.style.setProperty('--charge', state.charge.toFixed(3));
   document.body.classList.toggle('air', state.air);
-  if (left) hint.style.opacity = '0';
+  if (left && !keyboard) hint.style.opacity = '0';
   renderer.info.reset();
   post.render(scene, camera, dt, t);
+}
+
+const gatesEl = document.getElementById('gates')!;
+let gateSeen = 0;
+let gateUntil = 0;
+let gateTold = -1;
+/** 旗門を通るたびに、いくつ通れたかを出す */
+function showGates() {
+  if (state.gate !== gateSeen) {
+    gateSeen = state.gate;
+    const g = course.gates[state.gate - 1];
+    if (g) {
+      const end = g.n === CONFIG.gates - 1;
+      const perfect = end && state.passed === CONFIG.gates;
+      gatesEl.textContent = perfect ? `パーフェクト！ ${state.passed} / ${CONFIG.gates}` : `${state.gateOk ? '旗門' : 'ミス'} ${state.passed} / ${CONFIG.gates}`;
+      gatesEl.className = `show${perfect ? ' perfect' : state.gateOk ? '' : ' miss'}`;
+      gateUntil = state.time + (end ? 2.6 : 2);
+    }
+  }
+  // 区間の手前で予告する
+  const next = course.gates[state.gate];
+  if (next?.n === 0 && next.run !== gateTold && next.d - state.d < 75) {
+    gateTold = next.run;
+    gatesEl.textContent = 'この先 旗門　ポールの間を通ろう';
+    gatesEl.className = 'show';
+    gateUntil = state.time + 3;
+  }
+  if (gateUntil && state.time > gateUntil) {
+    gateUntil = 0;
+    gatesEl.classList.remove('show');
+  }
 }
 
 let shown = false;
@@ -317,6 +355,9 @@ function showResult() {
 /** 最初の場所に戻って、もう一度滑る */
 function restart() {
   Object.assign(state, createState());
+  gateSeen = gateUntil = 0;
+  gateTold = -1;
+  gatesEl.className = '';
   shown = wasAir = wasDown = false;
   result.classList.remove('show');
   document.body.classList.remove('done');
@@ -346,7 +387,7 @@ function frame(now: number) {
   if (portrait.matches || document.hidden) return controls.reset();
   keepSmooth(raw);
   draw(Math.min(0.05, raw));
-  Object.assign(window, { __awv: { state, ratio, high: HIGH, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } });
+  Object.assign(window, { __awv: { state, gate: course.gates[0], ratio, high: HIGH, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } });
 }
 
 // 最初の1枚を描いて準備を済ませてから、滑り出す

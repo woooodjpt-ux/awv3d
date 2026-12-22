@@ -131,6 +131,48 @@ export function createKickers(scene: THREE.Scene, snow: THREE.MeshStandardMateri
   }
 }
 
+/** 旗門：赤と青が交互のポール。触れるとしなって戻る */
+export function createGates(scene: THREE.Scene) {
+  const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide });
+  const kinds = [new THREE.Color(0.78, 0.03, 0.03), new THREE.Color(0.02, 0.13, 0.7)].map((color) => {
+    const pole = paint(new THREE.CylinderGeometry(0.042, 0.048, 2.5, 10), color);
+    const band = paint(new THREE.CylinderGeometry(0.05, 0.05, 0.22, 10), new THREE.Color(0.9, 0.9, 0.88));
+    const flag = new THREE.PlaneGeometry(1.05, 0.7, 8, 1);
+    const p = flag.attributes.position!;
+    for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 8) * 0.045);
+    flag.computeVertexNormals();
+    return mergeGeometries([at(pole, 0, 1.15, 0), at(band, 0, 1.45, 0), at(paint(flag, color), 0.55, 2.0, 0)]);
+  });
+  const poles = course.gates.flatMap((g) =>
+    [-1, 1].map((s) => {
+      const mesh = new THREE.Mesh(kinds[g.n % 2], cloth);
+      const x = g.x + s * CONFIG.gateHalf;
+      mesh.position.set(x, baseAt(x, g.d), -g.d);
+      mesh.scale.x = s; // 旗は門の外側へ
+      mesh.castShadow = mesh.receiveShadow = true;
+      scene.add(mesh);
+      return { mesh, x, d: g.d, bend: 0, speed: 0, way: s };
+    }),
+  );
+  return {
+    update(x: number, d: number, height: number, dt: number) {
+      for (const p of poles) {
+        const near = Math.abs(p.d - d);
+        p.mesh.visible = p.d > d - 20 && p.d < d + 330;
+        if (near < 0.7 && Math.abs(p.x - x) < 0.6 && height < 2.1) {
+          p.speed = 16;
+          p.way = Math.sign(p.x - x) || p.way;
+        }
+        if (p.bend === 0 && p.speed === 0) continue;
+        p.speed += (-p.bend * 190 - p.speed * 5) * dt;
+        p.bend = Math.min(1.35, p.bend + p.speed * dt);
+        if (Math.abs(p.bend) + Math.abs(p.speed) < 0.01) p.bend = p.speed = 0;
+        p.mesh.rotation.set(-p.bend, 0, -p.way * p.bend * 0.35);
+      }
+    },
+  };
+}
+
 /** ゴール：左右の柱に張った横断幕と、雪の上の線 */
 export function createGoal(scene: THREE.Scene): void {
   const D = CONFIG.goal;

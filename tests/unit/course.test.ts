@@ -63,6 +63,22 @@ describe('コース', () => {
     }
   }, 60_000);
 
+  it('旗門は3区間あり、普通の速さなら全部通れて、真っすぐだと外す', () => {
+    for (let seed = 1; seed <= 50; seed++) {
+      useCourse(seed);
+      expect(course.gates.length).toBe(CONFIG.gates * 3);
+      expect(ride(() => 0).s.gatesPassed, `シード${seed}`).toBe(CONFIG.gates * 3);
+    }
+    useCourse(1);
+    const s = createState();
+    const first = course.gates[0]!;
+    Object.assign(s, { x: first.x, d: first.d - 3, y: heightAt(first.x, first.d - 3), speed: 20 });
+    while (s.gate < CONFIG.gates) step(s, none, DT);
+    expect(s.passed).toBeLessThan(CONFIG.gates);
+    expect(s.passed).toBeGreaterThan(0);
+    expect(s.crash).toBe(0);
+  });
+
   it('普通に滑ると2〜3分でゴールする', () => {
     const { s, longest } = ride(() => 0);
     expect(s.finish).toBeGreaterThan(120);

@@ -3,7 +3,8 @@ import { hash } from './noise.ts';
 
 export interface Kicker { x: number; d: number } // d は坂の始まり。台の先は d + kickerLength
 export interface Obstacle { kind: 'tree' | 'rock'; x: number; d: number; s: number; r: number; top: number; turn: number }
-export interface Course { kickers: Kicker[]; obstacles: Obstacle[]; lane(d: number): number }
+export interface Gate { x: number; d: number; run: number; n: number } // run は何番目の区間、n はその中の順番
+export interface Course { kickers: Kicker[]; gates: Gate[]; obstacles: Obstacle[]; lane(d: number): number }
 
 /**
  * 同じシードなら同じコース。
@@ -14,12 +15,28 @@ export function buildCourse(seed: number): Course {
   const rnd = () => hash(n++, 7, seed * 31 + 900);
   const points = [{ d: -100, x: 0 }, { d: CONFIG.firstObstacle, x: 0 }];
   const kickers: Kicker[] = [];
+  const gates: Gate[] = [];
+  let run = 0;
   const last = CONFIG.goal - CONFIG.goalClear;
   let d: number = CONFIG.firstObstacle;
   let x = 0;
   let turns = 1; // 次のジャンプ台までに曲がる回数
   while (d < last) {
-    if (turns-- > 0) {
+    if (run < CONFIG.slaloms.length && d > CONFIG.slaloms[run]! * CONFIG.goal) {
+      // 旗門の区間：道がポールの間を左右交互に通る
+      const mid = x * 0.5;
+      const first = rnd() < 0.5 ? -1 : 1;
+      d += 34;
+      for (let n = 0; n < CONFIG.gates; n++, d += CONFIG.gateGap) {
+        x = mid + CONFIG.gateSwing * (n % 2 ? -first : first);
+        points.push({ d, x });
+        gates.push({ x, d, run, n });
+      }
+      x = mid;
+      points.push({ d, x });
+      run++;
+      turns = 1;
+    } else if (turns-- > 0) {
       const len = 42 + rnd() * 26;
       // 行き過ぎないように、端に近いほど反対側へ戻る
       const way = rnd() * CONFIG.laneMax * 2 > x + CONFIG.laneMax ? 1 : -1;
@@ -48,6 +65,8 @@ export function buildCourse(seed: number): Course {
   };
   const jumpZone = (at: number) => kickers.some((k) => at > k.d - 16 && at < k.d + CONFIG.kickerLength + CONFIG.landing);
 
+  const gateZone = (at: number) => gates.some((g) => Math.abs(at - g.d) < CONFIG.gateGap);
+
   const obstacles: Obstacle[] = [];
   for (let row = CONFIG.firstObstacle; row < last; row += CONFIG.obstacleGap) {
     const hard = row / CONFIG.goal; // 進むほど、数が増えて道が狭くなる
@@ -57,7 +76,7 @@ export function buildCourse(seed: number): Course {
     const s = tree ? 5 + rnd() * 4.5 : 0.9 + rnd() * 1.1;
     const r = tree ? 0.45 + s * 0.03 : s * 0.72;
     // 着地する場所は広く空ける
-    const clear = r + (jumpZone(at) ? 6.5 : CONFIG.laneHalf + (1 - hard) * 1.5);
+    const clear = r + (gateZone(at) ? 9.5 : jumpZone(at) ? 6.5 : CONFIG.laneHalf + (1 - hard) * 1.5);
     const side = rnd() < 0.5 ? -1 : 1;
     const ox = rnd() < 0.55 ? lane(at) + side * (clear + rnd() * 5) : (rnd() * 2 - 1) * CONFIG.pisteHalfWidth;
     const turn = rnd() * 6.28;
@@ -68,7 +87,7 @@ export function buildCourse(seed: number): Course {
     obstacles.push({ kind: tree ? 'tree' : 'rock', x: ox, d: at, s, r, top: tree ? s * 0.8 : s * 0.7, turn });
   }
   obstacles.sort((a, b) => a.d - b.d);
-  return { kickers, obstacles, lane };
+  return { kickers, gates, obstacles, lane };
 }
 
 export let course = buildCourse(CONFIG.seed);
