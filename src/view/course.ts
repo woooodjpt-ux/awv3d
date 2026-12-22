@@ -1,0 +1,199 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CONFIG } from '../game/config.ts';
+import { course } from '../game/course.ts';
+import { baseAt, heightAt } from '../game/terrain.ts';
+import { HIGH } from './quality.ts';
+
+export interface Kinds { geos: THREE.BufferGeometry[]; mat: THREE.Material }
+
+const paint = (g: THREE.BufferGeometry, c: THREE.Color) => {
+  const n = g.attributes.position!.count;
+  g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b]).flat(), 3));
+  return g;
+};
+const at = (g: THREE.BufferGeometry, x: number, y: number, z: number) => g.translate(x, y, z);
+
+/** コースの中の木と岩。近くにある分だけを描く */
+export function createObstacles(scene: THREE.Scene, trees: Kinds, rocks: Kinds) {
+  const BEHIND = 30;
+  const AHEAD = HIGH ? 420 : 300;
+  const MAX = 90;
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const sets = (['tree', 'rock'] as const).flatMap((kind) => {
+    const { geos, mat } = kind === 'tree' ? trees : rocks;
+    return geos.map((geo, k) => {
+      const mesh = new THREE.InstancedMesh(geo, mat, MAX);
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      const list = course.obstacles.filter((o, i) => o.kind === kind && i % geos.length === k);
+      const place = list.map((o) => {
+        const tree = kind === 'tree';
+        q.setFromAxisAngle(up, o.turn);
+        const y = baseAt(o.x, o.d) + o.s * (tree ? -0.03 : 0.1);
+        return m.compose(new THREE.Vector3(o.x, y, -o.d), q, new THREE.Vector3(o.s, o.s * (tree ? 1 : 0.85), o.s)).clone();
+      });
+      return { mesh, list, place };
+    });
+  });
+  let done = NaN;
+  return {
+    update(d: number) {
+      const cell = Math.floor(d / 10);
+      if (cell === done) return;
+      done = cell;
+      for (const { mesh, list, place } of sets) {
+        let n = 0;
+        list.forEach((o, i) => {
+          if (o.d > d - BEHIND && o.d < d + AHEAD && n < MAX) mesh.setMatrixAt(n++, place[i]!);
+        });
+        mesh.count = n;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    },
+  };
+}
+
+/** ジャンプ台：雪の坂に青い線を引き、左右に旗を立てる */
+export function createKickers(scene: THREE.Scene, snow: THREE.MeshStandardMaterial): void {
+  const L = CONFIG.kickerLength;
+  const W = CONFIG.kickerHalf + CONFIG.kickerSide;
+  const white = new THREE.Color(1, 1, 1);
+  const blue = new THREE.Color(0.05, 0.22, 0.62);
+  const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide });
+  const COLS = 76;
+  const ROWS = 48;
+  for (const k of course.kickers) {
+    const pos: number[] = [];
+    const col: number[] = [];
+    const idx: number[] = [];
+    const c = new THREE.Color();
+    for (let r = 0; r <= ROWS; r++)
+      for (let i = 0; i <= COLS; i++) {
+        const u = (i / COLS) * 2 - 1;
+        const x = k.x + u * W;
+        const d = k.d + (r / ROWS) * L;
+        const rim = i === 0 || i === COLS || r === 0;
+        pos.push(x, heightAt(x, d) + (rim ? -0.12 : 0.035), -d);
+        // 両わきと台の先を染めて、遠くからでも分かるようにする
+        const ax = Math.abs(x - k.x);
+        const line = Math.abs(ax - CONFIG.kickerHalf + 0.25) < 0.13 || (r / ROWS > 0.95 && ax < CONFIG.kickerHalf);
+        c.copy(line ? blue : white);
+        col.push(c.r, c.g, c.b);
+        if (r < ROWS && i < COLS) {
+          const a = r * (COLS + 1) + i;
+          const b = a + COLS + 1;
+          idx.push(a, a + 1, b, a + 1, b + 1, b);
+        }
+      }
+    // 台の先の切り立った壁
+    const top = ROWS * (COLS + 1);
+    const wall = pos.length / 3;
+    for (let i = 0; i <= COLS; i++) {
+      const x = pos[(top + i) * 3]!;
+      for (const y of [pos[(top + i) * 3 + 1]!, baseAt(x, k.d + L) - 0.2]) {
+        pos.push(x, y, -(k.d + L));
+        col.push(1, 1, 1);
+      }
+      if (i < COLS) {
+        const a = wall + i * 2;
+        idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const ramp = new THREE.Mesh(geo, snow);
+    ramp.castShadow = ramp.receiveShadow = true;
+    scene.add(ramp);
+
+    const parts: THREE.BufferGeometry[] = [];
+    for (const s of [-1, 1])
+      for (const d of [k.d + 0.4, k.d + L - 0.3]) {
+        const x = k.x + s * (W + 0.35);
+        const y = baseAt(x, d);
+        parts.push(at(paint(new THREE.CylinderGeometry(0.025, 0.03, 2.5, 8), new THREE.Color(0.08, 0.09, 0.1)), x, y + 1.15, -d));
+        const flag = new THREE.PlaneGeometry(0.62, 1.15, 6, 1);
+        const p = flag.attributes.position!;
+        for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin((p.getX(i) + 0.31) * 6 + d) * 0.06 * (p.getX(i) + 0.31));
+        flag.computeVertexNormals();
+        if (s < 0) flag.rotateY(Math.PI);
+        parts.push(at(paint(flag, new THREE.Color(0.85, 0.2, 0.03)), x + s * 0.33, y + 1.78, -d));
+      }
+    const flags = new THREE.Mesh(mergeGeometries(parts), cloth);
+    flags.castShadow = flags.receiveShadow = true;
+    scene.add(flags);
+  }
+}
+
+/** ゴール：左右の柱に張った横断幕と、雪の上の線 */
+export function createGoal(scene: THREE.Scene): void {
+  const D = CONFIG.goal;
+  const HALF = 17;
+  const LOW = 5.2;
+  const TALL = 2.6;
+  const feet = [-HALF, HALF].map((x) => baseAt(x, D));
+  const level = Math.max(...feet, baseAt(0, D));
+
+  const c = document.createElement('canvas');
+  c.width = 2048;
+  c.height = 160;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#14202e';
+  g.fillRect(0, 0, 2048, 160);
+  ['#1d5a68', '#e08a3c', '#c9502a'].forEach((color, i) => {
+    g.fillStyle = color;
+    for (const x0 of [0, 1448]) {
+      g.beginPath();
+      g.moveTo(x0, 160);
+      for (let x = 0; x <= 600; x += 50) g.lineTo(x0 + x, 60 + i * 26 + Math.abs(((x * (1.3 + i * 0.4) + i * 70) % 200) - 100) * 0.55);
+      g.lineTo(x0 + 600, 160);
+      g.fill();
+    }
+  });
+  g.fillStyle = '#f7ecd8';
+  g.font = '900 132px system-ui';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('G O A L', 1024, 86);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const banner = new THREE.Mesh(new THREE.BoxGeometry(HALF * 2, TALL, 0.14), new THREE.MeshStandardMaterial({ map, roughness: 0.8, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.28 }));
+  banner.position.set(0, level + LOW + TALL / 2, -D);
+
+  const metal = new THREE.Color(0.1, 0.11, 0.13);
+  const parts: THREE.BufferGeometry[] = [];
+  for (const [i, s] of [-1, 1].entries()) {
+    const tall = level + LOW + TALL + 0.5 - feet[i]!;
+    for (const [dx, dz] of [[-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]] as const)
+      parts.push(at(paint(new THREE.CylinderGeometry(0.055, 0.055, tall + 0.6, 8), metal), s * (HALF + 0.5) + dx, feet[i]! + tall / 2 - 0.3, -D + dz));
+    for (let y = 0.4; y < tall - 0.6; y += 0.85)
+      for (const dz of [-0.4, 0.4]) {
+        const bar = paint(new THREE.CylinderGeometry(0.03, 0.03, 1.17, 6), metal);
+        bar.rotateZ((Math.floor(y / 0.85) % 2 ? 1 : -1) * 0.75);
+        parts.push(at(bar, s * (HALF + 0.5), feet[i]! + y + 0.42, -D + dz));
+      }
+  }
+  const towers = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.6 }));
+
+  // 雪に沿わせた赤い線
+  const line = new THREE.PlaneGeometry(HALF * 2, 0.7, 60, 1);
+  const p = line.attributes.position!;
+  for (let i = 0; i < p.count; i++) {
+    const d = D + p.getY(i);
+    p.setXYZ(i, p.getX(i), baseAt(p.getX(i), d) + 0.07, -d);
+  }
+  line.computeVertexNormals();
+  const stripe = new THREE.Mesh(line, new THREE.MeshStandardMaterial({ color: 0xb3260f, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+  for (const mesh of [banner, towers]) mesh.castShadow = true;
+  for (const mesh of [banner, towers, stripe]) {
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  }
+}

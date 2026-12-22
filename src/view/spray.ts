@@ -167,6 +167,11 @@ export function createTrail(scene: THREE.Scene) {
     });
   };
   return {
+    /** 跡を消して、新しい場所から引き直す */
+    reset() {
+      started = false;
+      last.set(1e9, 0, 0);
+    },
     add(at: THREE.Vector3, side: THREE.Vector3, half: number, depth: number) {
       if (!started) {
         for (let r = 0; r < MARKS; r++) write(r, at, side, half, 0);

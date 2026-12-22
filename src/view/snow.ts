@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { heightAt } from '../game/terrain.ts';
+import { baseAt } from '../game/terrain.ts';
 import { NOISE_GLSL, SUN } from './atmosphere.ts';
 import { HIGH } from './quality.ts';
 
 /** 雪の見え方：写真の凹凸、昔の滑り跡、きらめき */
-export function createSnowMaterial(nor: THREE.Texture, rough: THREE.Texture): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
+export function createSnowMaterial(nor: THREE.Texture, rough: THREE.Texture, vertexColors = false): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, vertexColors });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.sNor = { value: nor };
     sh.uniforms.sRough = { value: rough };
@@ -107,7 +107,7 @@ function createPatch(scene: THREE.Scene, mat: THREE.Material, p: Patch) {
     let h = cache.get(r);
     if (!h) {
       h = new Float32Array(cols + 3);
-      for (let c = 0; c < cols + 3; c++) h[c] = heightAt(x0 + (c - 1) * cellX, r * cellZ);
+      for (let c = 0; c < cols + 3; c++) h[c] = baseAt(x0 + (c - 1) * cellX, r * cellZ);
       cache.set(r, h);
     }
     return h;

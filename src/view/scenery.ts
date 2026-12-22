@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../game/config.ts';
 import { hash, valueNoise } from '../game/noise.ts';
-import { heightAt } from '../game/terrain.ts';
+import { baseAt } from '../game/terrain.ts';
 import { NOISE_GLSL, SUN } from './atmosphere.ts';
+import type { Kinds } from './course.ts';
 import { Q } from './quality.ts';
 
 /** 雪をかぶった針葉樹の枝を1本、絵として描く */
@@ -118,10 +119,15 @@ function treeGeometry(seed: number): THREE.BufferGeometry {
 
 const SUN_G = `vec3(${SUN.x.toFixed(4)}, ${SUN.y.toFixed(4)}, ${SUN.z.toFixed(4)})`;
 
+// カメラのすぐ近くは細かい点で透かし、ぶつかったときに滑る人が隠れないようにする
+const NEAR_FADE = /* glsl */ `#include <clipping_planes_fragment>
+  if (smoothstep(2.4, 5.2, length(vViewPosition)) < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard;`;
+
 function foliageMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ map, alphaTest: 0.38, roughness: 0.9, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader
+      .replace('#include <clipping_planes_fragment>', NEAR_FADE)
       // 裏から見ても同じ明るさにする
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);')
       .replace(
@@ -161,7 +167,7 @@ function recycler(count: number, spacing: number, behind: number, place: (slot: 
   };
 }
 
-export function createTrees(renderer: THREE.WebGLRenderer, scene: THREE.Scene): { update(d: number): void } {
+export function createTrees(renderer: THREE.WebGLRenderer, scene: THREE.Scene): Kinds & { update(d: number): void } {
   const mat = foliageMaterial(branchTexture());
   const kinds = [1, 2, 3].map(treeGeometry);
   const m = new THREE.Matrix4();
@@ -179,7 +185,7 @@ export function createTrees(renderer: THREE.WebGLRenderer, scene: THREE.Scene): 
       const t = treeSpot(row, spacing, 100 + k, 34);
       if (!t) return mesh.setMatrixAt(slot, m.makeScale(0, 0, 0));
       q.setFromAxisAngle(up, t.a);
-      mesh.setMatrixAt(slot, m.compose(new THREE.Vector3(t.x, heightAt(t.x, t.d) - t.s * 0.03, -t.d), q, new THREE.Vector3(t.s, t.s, t.s)));
+      mesh.setMatrixAt(slot, m.compose(new THREE.Vector3(t.x, baseAt(t.x, t.d) - t.s * 0.03, -t.d), q, new THREE.Vector3(t.s, t.s, t.s)));
     });
     return (d: number) => {
       if (move(d)) mesh.instanceMatrix.needsUpdate = true;
@@ -226,9 +232,11 @@ export function createTrees(renderer: THREE.WebGLRenderer, scene: THREE.Scene): 
     const t = treeSpot(row, spacing, 200, 210);
     if (!t) return farMesh.setMatrixAt(slot, m.makeScale(0, 0, 0));
     const s = t.s * 1.1;
-    farMesh.setMatrixAt(slot, m.makeScale(s, s, s).setPosition(t.x, heightAt(t.x, t.d) - 0.4, -t.d));
+    farMesh.setMatrixAt(slot, m.makeScale(s, s, s).setPosition(t.x, baseAt(t.x, t.d) - 0.4, -t.d));
   });
   return {
+    geos: kinds,
+    mat,
     update(d) {
       for (const f of near) f(d);
       if (moveFar(d)) farMesh.instanceMatrix.needsUpdate = true;
@@ -244,13 +252,14 @@ vec3 rockColor(vec3 p, float up){
 }`;
 
 /** 斜面から突き出た岩。上には雪が積もる */
-export function createRocks(scene: THREE.Scene): { update(d: number): void } {
+export function createRocks(scene: THREE.Scene): Kinds & { update(d: number): void } {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92 });
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vNW;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nmat4 rockM = modelMatrix * instanceMatrix; vW = (rockM * vec4(position,1.)).xyz; vNW = mat3(rockM) * normal;');
     sh.fragmentShader = sh.fragmentShader
+      .replace('#include <clipping_planes_fragment>', NEAR_FADE)
       .replace('#include <common>', `#include <common>\nvarying vec3 vW; varying vec3 vNW; ${NOISE_GLSL} ${ROCK_GLSL}`)
       .replace(
         '#include <normal_fragment_maps>',
@@ -307,13 +316,13 @@ export function createRocks(scene: THREE.Scene): { update(d: number): void } {
       const x = right ? CONFIG.maxX + 5 + r * 38 : -(CONFIG.maxX + 6 + r * 26);
       const s = (0.8 + hash(row, k, 65) ** 2 * 5.5) * (right ? 0.45 + cliff * 1.25 : 0.55);
       e.set(hash(row, k, 66) * 0.5, hash(row, k, 67) * 6.28, hash(row, k, 68) * 0.5);
-      mesh.setMatrixAt(slot, m.compose(new THREE.Vector3(x, heightAt(x, d) + s * 0.12, -d), q.setFromEuler(e), new THREE.Vector3(s, s * (0.8 + hash(row, k, 69) * 0.7), s * 1.1)));
+      mesh.setMatrixAt(slot, m.compose(new THREE.Vector3(x, baseAt(x, d) + s * 0.12, -d), q.setFromEuler(e), new THREE.Vector3(s, s * (0.8 + hash(row, k, 69) * 0.7), s * 1.1)));
     });
     return (d: number) => {
       if (move(d)) mesh.instanceMatrix.needsUpdate = true;
     };
   });
-  return { update: (d) => updates.forEach((f) => f(d)) };
+  return { geos, mat, update: (d) => updates.forEach((f) => f(d)) };
 }
 
 /** 遠くの雪山の連なり。カメラについてくるので、いつも遠くに見える */

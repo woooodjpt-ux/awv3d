@@ -1,4 +1,5 @@
 import { CONFIG } from './config.ts';
+import { course, kickerAt } from './course.ts';
 import { heightAt } from './terrain.ts';
 
 export interface Input {
@@ -26,11 +27,13 @@ export interface State {
   crash: number; // 転んでいる残り時間。0 なら転んでいない
   impact: number; // 最後の着地の強さ（m/秒）
   hit: number; // 転んだ瞬間の速さ（m/秒）
+  climb: number; // 滑っているときの上下の速さ。台の先から飛び出す勢いになる
+  finish: number; // ゴールした時刻。0 ならまだ
 }
 
 export const createState = (): State => ({
   x: 0, d: 0, y: heightAt(0, 0), heading: 0, speed: CONFIG.startSpeed, time: 0,
-  air: false, vy: 0, charge: 0, spin: 0, spinV: 0, spinDir: 1, grab: false, crash: 0, impact: 0, hit: 0,
+  air: false, vy: 0, charge: 0, spin: 0, spinV: 0, spinDir: 1, grab: false, crash: 0, impact: 0, hit: 0, climb: 0, finish: 0,
 });
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -54,6 +57,28 @@ function move(s: State, dt: number): void {
   }
 }
 
+function fall(s: State): void {
+  s.crash = CONFIG.crashTime;
+  s.hit = s.speed;
+}
+
+/** 木と岩。ぶつかった瞬間なら true。すり抜けないように、いつも横へ押し出す */
+function bump(s: State): boolean {
+  let hit = false;
+  for (const o of course.obstacles) {
+    const dd = s.d - o.d;
+    if (dd < -3) break;
+    const r = o.r + 0.35;
+    if (Math.abs(dd) >= r) continue;
+    const half = Math.sqrt(r * r - dd * dd);
+    const dx = s.x - o.x;
+    if (Math.abs(dx) >= half || s.y - heightAt(o.x, o.d) > o.top) continue;
+    s.x = o.x + (dx < 0 ? -half : half);
+    hit = true;
+  }
+  return hit;
+}
+
 function fly(s: State, input: Input, dt: number): void {
   if (Math.abs(input.steer) > 0.25) s.spinDir = Math.sign(input.steer);
   s.spinV += ((input.spin ? s.spinDir * CONFIG.spinRate : 0) - s.spinV) * (1 - Math.exp(-CONFIG.spinEase * dt));
@@ -63,6 +88,7 @@ function fly(s: State, input: Input, dt: number): void {
   s.vy -= CONFIG.airGravity * dt;
   s.y += s.vy * dt;
   move(s, dt);
+  if (bump(s)) return knock(s);
 
   const ground = heightAt(s.x, s.d);
   if (s.y > ground) return;
@@ -70,10 +96,17 @@ function fly(s: State, input: Input, dt: number): void {
   s.y = ground;
   s.air = s.grab = false;
   s.vy = s.spinV = 0;
-  if (Math.abs(misalign(s.spin)) > CONFIG.landTolerance) {
-    s.crash = CONFIG.crashTime;
-    s.hit = s.speed;
-  }
+  s.climb = groundRate(s);
+  if (Math.abs(misalign(s.spin)) > CONFIG.landTolerance) fall(s);
+}
+
+/** 木や岩にぶつかって転ぶ */
+function knock(s: State): void {
+  fall(s);
+  s.speed *= CONFIG.bumpSlow;
+  s.air = s.grab = false;
+  s.vy = Math.min(0, s.vy);
+  s.spinV = s.charge = 0;
 }
 
 function slide(s: State, input: Input, dt: number): void {
@@ -91,22 +124,32 @@ function slide(s: State, input: Input, dt: number): void {
     drag * s.speed * s.speed -
     Math.max(0, -lean) * CONFIG.brake;
   s.speed += accel * dt - Math.abs(turn) * s.speed * CONFIG.turnScrub;
-  s.speed = Math.max(CONFIG.minSpeed, s.speed);
+  s.speed = Math.max(s.finish ? 0 : CONFIG.minSpeed, s.speed);
   // 着地で残った小さなずれを、滑りながら直す
   s.spin -= misalign(s.spin) * (1 - Math.exp(-9 * dt));
 
   if (input.jump) {
     s.charge = Math.min(1, s.charge + dt / CONFIG.chargeTime);
   } else if (s.charge > 0) {
-    // 下り坂の途中でも損をしないように、平均の斜面より下向きには跳び出さない
-    const slope = -Math.tan(CONFIG.slope) * Math.cos(s.heading) * s.speed;
-    s.vy = Math.max(slope, groundRate(s)) + CONFIG.jumpMin + (CONFIG.jumpMax - CONFIG.jumpMin) * s.charge;
-    s.charge = 0;
-    s.air = true;
-    return;
+    return leap(s, kickerAt(s.x, s.d) > 0.2);
   }
   move(s, dt);
-  s.y = heightAt(s.x, s.d);
+  if (bump(s)) return knock(s);
+  const ground = heightAt(s.x, s.d);
+  // 台の先で足元がなくなったら、その勢いのまま飛び出す
+  if (s.y - ground > 0.25) return leap(s, true);
+  s.climb = (ground - s.y) / dt;
+  s.y = ground;
+}
+
+/** 跳び出す。ためていれば、その分だけ高くなる */
+function leap(s: State, kicker: boolean): void {
+  // 下り坂の途中でも損をしないように、平均の斜面より下向きには跳び出さない
+  const slope = -Math.tan(CONFIG.slope) * Math.cos(s.heading) * s.speed;
+  const pop = s.charge > 0 ? CONFIG.jumpMin + (CONFIG.jumpMax - CONFIG.jumpMin) * s.charge : 0;
+  s.vy = Math.min(slope + CONFIG.kickerMax, Math.max(slope, s.climb)) + pop * (kicker ? CONFIG.kickerPop : 1);
+  s.charge = 0;
+  s.air = true;
 }
 
 function tumble(s: State, dt: number): void {
@@ -122,12 +165,21 @@ function tumble(s: State, dt: number): void {
     s.speed = Math.max(CONFIG.minSpeed, s.speed);
   }
   move(s, dt);
-  s.y = heightAt(s.x, s.d);
+  bump(s);
+  // 空中でぶつかったときや、台の先から落ちたときは、地面まで落ちる
+  const ground = heightAt(s.x, s.d);
+  s.vy = s.y > ground ? s.vy - CONFIG.gravity * dt : 0;
+  s.y = Math.max(ground, s.y + s.vy * dt);
 }
 
-export function step(s: State, input: Input, dt: number): void {
+const STOP: Input = { steer: 0, lean: -1, jump: false, spin: false, grab: false };
+
+export function step(s: State, player: Input, dt: number): void {
+  // ゴールしたら、自動でブレーキをかけて止まる
+  const input = s.finish ? STOP : player;
   if (s.crash > 0) tumble(s, dt);
   else if (s.air) fly(s, input, dt);
   else slide(s, input, dt);
   s.time += dt;
+  if (!s.finish && s.d >= CONFIG.goal) s.finish = s.time;
 }

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { CONFIG } from './game/config.ts';
 import { createState, step } from './game/sim.ts';
-import { heightAt } from './game/terrain.ts';
+import { baseAt, heightAt } from './game/terrain.ts';
 import { createControls } from './input/controls.ts';
 import { createCloudSea, createSky, installHaze, SUN } from './view/atmosphere.ts';
+import { createGoal, createKickers, createObstacles } from './view/course.ts';
 import { createPost } from './view/post.ts';
 import { HIGH, Q } from './view/quality.ts';
 import { createRider } from './view/rider.ts';
@@ -45,6 +46,9 @@ const [nor, rough] = await Promise.all([load('snow_nor_gl.jpg'), load('snow_roug
 const snow = createSnow(scene, createSnowMaterial(nor, rough));
 const trees = createTrees(renderer, scene);
 const rocks = createRocks(scene);
+createKickers(scene, createSnowMaterial(nor, rough, true));
+createGoal(scene);
+const obstacles = createObstacles(scene, trees, rocks);
 const mountains = createMountains(scene, CLOUDS);
 const clouds = createCloudSea(scene, CLOUDS);
 const rider = createRider();
@@ -77,8 +81,9 @@ resize();
 
 const portrait = window.matchMedia('(orientation: portrait) and (pointer: coarse)');
 const ground = (x: number, d: number) => new THREE.Vector3(x, heightAt(x, d), -d);
+// 前後の傾きは足元と後ろで測る。台の先の切れ目をまたがないため
 const normalAt = (x: number, d: number) =>
-  new THREE.Vector3(heightAt(x - 0.6, d) - heightAt(x + 0.6, d), 1.2, heightAt(x, d + 0.6) - heightAt(x, d - 0.6)).normalize();
+  new THREE.Vector3(heightAt(x - 0.6, d) - heightAt(x + 0.6, d), 1.2, (heightAt(x, d) - heightAt(x, d - 1)) * 1.2).normalize();
 
 const STEP = 1 / 120;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -106,6 +111,7 @@ let hits = 0; // 転がる間に、体を打った回数
 let lean = 1; // どちら側へひねって転がるか
 let back = 0;
 let wasAir = false;
+let wasDown = false;
 let burst = 0; // これから舞わせる着地の雪の量
 let burstPower = 0;
 let camHeading = 0;
@@ -148,6 +154,8 @@ function draw(dt: number) {
   const landed = wasAir && !state.air;
   const left = !wasAir && state.air;
   wasAir = state.air;
+  const crashed = down && !wasDown;
+  wasDown = down;
   if (landed) squash = Math.min(1, 0.3 + state.impact * 0.12);
   squash *= 1 - ease(5);
   crouch += (Math.max(state.charge * 0.95, squash) - crouch) * ease(landed ? 60 : 16);
@@ -169,7 +177,10 @@ function draw(dt: number) {
   const at = ground(ax, ad);
   const floor = at.y;
   if (state.air) at.y = Math.max(floor, state.y + state.vy * acc);
-  const height = at.y - floor;
+  else if (down && state.y > floor + 0.15) at.y = state.y; // ぶつかって落ちていく途中
+  // カメラは台を除いた雪面を基準にして、台の先でがくんと下がらないようにする
+  const plain = baseAt(ax, ad);
+  const height = at.y - plain;
   normal.lerp(normalAt(ax, ad), ease(state.air ? 2.5 : 10)).normalize();
   const slope = (heightAt(ax, ad + 0.4) - heightAt(ax, ad - 0.4)) / 0.8;
   if (dt > 0) {
@@ -222,13 +233,13 @@ function draw(dt: number) {
       powder.emit(on(-0.7), on(0.7), side.clone().multiplyScalar(s * (1.5 + power * 2.5)).addScaledVector(fwd, state.speed * 0.8), Q.powder * amount * 0.5, power);
   };
   if (left) puff(0.03, 0.4);
-  if (landed) {
+  if (landed || crashed) {
     burst = down ? 0.16 : 0.04 + state.impact * 0.01;
     burstPower = down ? 0.9 : 0.3 + state.impact * 0.06;
   }
   puff(burst * ease(9), burstPower);
   burst *= 1 - ease(9);
-  if (landed && down) {
+  if (crashed) {
     jolt = 1;
     hits = 1;
     lean = Math.random() < 0.5 ? -1 : 1;
@@ -247,7 +258,7 @@ function draw(dt: number) {
   camHeading += (state.heading * 0.72 - camHeading) * ease(3.6);
   camRoll += (-bank * 0.16 - camRoll) * ease(4);
   view.x += (ax - view.x) * ease(16);
-  view.y = floor + height * 0.62; // 跳ぶと、画面の中でも体が上がって見える
+  view.y = plain + height * 0.62; // 跳ぶと、画面の中でも体が上がって見える
   view.d = ad;
   const fast = THREE.MathUtils.smoothstep(state.speed, 8, 26);
   const away = 3.7 - fast * 0.35 + height * 0.45;
@@ -265,6 +276,7 @@ function draw(dt: number) {
   snow.update(ad);
   trees.update(ad);
   rocks.update(ad);
+  obstacles.update(ad);
   mountains.position.set(camera.position.x, camera.position.y, camera.position.z);
   clouds.mesh.position.set(camera.position.x, camera.position.y + CLOUDS, camera.position.z);
   clouds.offset.value.set(camera.position.x, camera.position.z);
@@ -283,13 +295,49 @@ function draw(dt: number) {
   sun.position.copy(sun.target.position).addScaledVector(SUN, 210);
 
   speedEl.textContent = `${Math.round(state.speed * 3.6)} km/h`;
-  distEl.textContent = `${Math.floor(state.d)} m`;
+  distEl.textContent = state.finish ? '' : `ゴールまで ${Math.max(0, Math.ceil(CONFIG.goal - state.d))} m`;
+  if (state.finish && !shown) showResult();
   jumpEl.style.setProperty('--charge', state.charge.toFixed(3));
   document.body.classList.toggle('air', state.air);
   if (left) hint.style.opacity = '0';
   renderer.info.reset();
   post.render(scene, camera, dt, t);
 }
+
+let shown = false;
+const result = document.getElementById('result')!;
+const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}`;
+function showResult() {
+  shown = true;
+  document.getElementById('time')!.textContent = clock(state.finish);
+  result.classList.add('show');
+  document.body.classList.add('done');
+}
+
+/** 最初の場所に戻って、もう一度滑る */
+function restart() {
+  Object.assign(state, createState());
+  shown = wasAir = wasDown = false;
+  result.classList.remove('show');
+  document.body.classList.remove('done');
+  controls.reset();
+  trail.reset();
+  view.x = steer = bank = brake = tuck = back = camHeading = camRoll = burst = jolt = fall = flail = rise = squash = bob = bobV = 0;
+  normal.copy(normalAt(0, 0));
+  // 一時的に重くて下がった画質を、元に戻して試し直す
+  ratio = Math.min(window.devicePixelRatio, Q.pixelRatio);
+  pace = 1 / 60;
+  frames = 0;
+  resize();
+}
+document.getElementById('again')!.addEventListener('click', restart);
+window.addEventListener('keydown', (e) => {
+  // ゴールの瞬間に押していたスペースで、すぐ始まってしまわないようにする
+  if (shown && !e.repeat && state.time > state.finish + 1 && (e.code === 'Space' || e.code === 'Enter')) {
+    e.preventDefault();
+    restart();
+  }
+});
 
 function frame(now: number) {
   requestAnimationFrame(frame);

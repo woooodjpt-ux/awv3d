@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CONFIG } from '../../src/game/config.ts';
 import { createState, misalign, step, type Input, type State } from '../../src/game/sim.ts';
+import { course, useCourse } from '../../src/game/course.ts';
 import { heightAt } from '../../src/game/terrain.ts';
 
 const run = (part: Partial<Input>, seconds: number, s: State = createState()) => {
@@ -9,6 +10,12 @@ const run = (part: Partial<Input>, seconds: number, s: State = createState()) =>
   return s;
 };
 const none = { steer: 0, lean: 0 };
+
+// 滑りと技は、障害物とジャンプ台のない斜面で確かめる
+beforeAll(() => {
+  course.obstacles.length = course.kickers.length = 0;
+});
+afterAll(() => useCourse(CONFIG.seed));
 
 describe('滑り', () => {
   it('何もしなくても加速し、速くなりすぎない', () => {

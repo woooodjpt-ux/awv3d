@@ -25,6 +25,21 @@ export const CONFIG = {
   riseTime: 0.6, // そのうち、起き上がる時間
   tumbleSpeed: 9, // これより速いと、1回転するほど派手に転がる（m/秒）
   crashSlow: 1.5, // 転んだときの減速の強さ
+  // コース
+  goal: 3400, // ゴールまでの距離
+  goalClear: 110, // ゴールの手前で、何も置かない長さ
+  firstObstacle: 90, // 最初の木や岩が出る距離
+  obstacleGap: 7, // 木や岩を置く間隔の目安
+  laneMax: 13, // 通れる道が左右に振れる幅
+  laneHalf: 2.6, // 通れる道の幅の半分（一番狭い所）
+  kickerLength: 9, // ジャンプ台の坂の長さ
+  kickerHeight: 1.5,
+  kickerHalf: 2.8, // ジャンプ台の幅の半分
+  kickerSide: 1, // 台の横の斜面の幅
+  kickerPop: 0.45, // 台の上で自分から跳んだときに加わる割合
+  kickerMax: 6.6, // 台から飛び出す勢いの上限。飛びすぎて着地場所を越えないようにする（m/秒）
+  landing: 90, // 台の先で、着地のために空ける長さ
+  bumpSlow: 0.4, // 木や岩にぶつかったあとに残る速さの割合
   pisteHalfWidth: 22, // コースの幅の半分
   maxX: 27, // これより外へは出られない
   seed: 1,

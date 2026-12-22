@@ -1,10 +1,14 @@
 import { CONFIG } from './config.ts';
+import { kickerAt } from './course.ts';
 import { valueNoise } from './noise.ts';
 
 const ridge = (x: number, y: number, seed: number) => 1 - Math.abs(valueNoise(x, y, seed) * 2 - 1);
 
-/** 雪面の高さ。x は左右、d はスタートから下った距離。右は山の斜面、左は谷に落ちていく */
-export function heightAt(x: number, d: number): number {
+/** 滑る面の高さ（ジャンプ台を含む） */
+export const heightAt = (x: number, d: number): number => baseAt(x, d) + kickerAt(x, d);
+
+/** ジャンプ台を除いた雪面の高さ。x は左右、d はスタートから下った距離。右は山の斜面、左は谷に落ちていく */
+export function baseAt(x: number, d: number): number {
   const s = CONFIG.seed;
   let h = -d * Math.tan(CONFIG.slope);
   h += (valueNoise(x / 26, d / 34, s) - 0.5) * 2.6;
