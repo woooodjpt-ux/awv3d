@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>AWV 3D</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #9fc3e8; }
+      body { font-family: -apple-system, system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+      #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+      #stick { position: fixed; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 2px solid rgba(255,255,255,.8); background: rgba(20,40,70,.18); pointer-events: none; display: none; }
+      #knob { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.85); }
+      #hud { position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); color: #fff; font-weight: 700; text-align: right; text-shadow: 0 1px 4px rgba(0,30,60,.7); pointer-events: none; }
+      #speed { font-size: 30px; font-variant-numeric: tabular-nums; }
+      #hint { position: fixed; left: max(24px, env(safe-area-inset-left)); bottom: 18px; color: #fff; font-size: 14px; text-shadow: 0 1px 4px rgba(0,30,60,.8); pointer-events: none; transition: opacity .6s; }
+      #rotate { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: #10233a; color: #fff; font-size: 20px; text-align: center; line-height: 2; }
+      @media (orientation: portrait) { #rotate { display: flex; } }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="hud"><div id="speed">0 km/h</div><div id="dist">0 m</div></div>
+    <div id="hint">画面の左側を指で押して、左右に動かすと曲がる（下：ブレーキ／上：加速）</div>
+    <div id="stick"><div id="knob"></div></div>
+    <div id="rotate">📱↻<br />スマホを横にしてね</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
