@@ -1,13 +1,24 @@
 import { CONFIG } from './config.ts';
 import { valueNoise } from './noise.ts';
 
-/** 雪面の高さ。x は左右、d はスタートから下った距離 */
+const ridge = (x: number, y: number, seed: number) => 1 - Math.abs(valueNoise(x, y, seed) * 2 - 1);
+
+/** 雪面の高さ。x は左右、d はスタートから下った距離。右は山の斜面、左は谷に落ちていく */
 export function heightAt(x: number, d: number): number {
-  const base = -d * Math.tan(CONFIG.slope);
-  const rolls = (valueNoise(x / 23, d / 31, CONFIG.seed) - 0.5) * 2.4;
-  const small = (valueNoise(x / 6, d / 7, CONFIG.seed + 1) - 0.5) * 0.35;
-  const out = Math.max(0, Math.abs(x) - CONFIG.pisteHalfWidth);
-  // コースの外は土手になって盛り上がる
-  const bank = Math.min(out * out * 0.06, 7) + out * 0.08 * valueNoise(x / 9, d / 9, CONFIG.seed + 2) * 3;
-  return base + rolls + small + Math.min(bank, 10);
+  const s = CONFIG.seed;
+  let h = -d * Math.tan(CONFIG.slope);
+  h += (valueNoise(x / 26, d / 34, s) - 0.5) * 2.6;
+  h += (valueNoise(x / 7, d / 9, s + 1) - 0.5) * 0.4;
+  const out = Math.abs(x) - CONFIG.pisteHalfWidth;
+  if (out <= 0) return h;
+  if (x > 0) {
+    h += Math.min(out * out * 0.028, out * 0.6 - 2.2 + 2.2 * Math.exp(-out / 8));
+    h += (ridge(x / 46, d / 60, s + 2) * 0.55 + ridge(x / 17, d / 21, s + 3) * 0.16) * Math.min(out, 60) * 0.5;
+  } else {
+    h += 1.9 * Math.exp(-(((out - 7) / 5) ** 2)) * (0.5 + valueNoise(d / 19, 3, s + 4));
+    const over = Math.max(0, out - 9);
+    h -= Math.min(over * over * 0.012, over * 0.42) * (0.7 + 0.6 * valueNoise(x / 40, d / 50, s + 5));
+    h += ridge(x / 38, d / 47, s + 6) * Math.min(over, 40) * 0.13;
+  }
+  return h;
 }

@@ -15,7 +15,8 @@
       #speed { font-size: 30px; font-variant-numeric: tabular-nums; }
       #hint { position: fixed; left: max(24px, env(safe-area-inset-left)); bottom: 18px; color: #fff; font-size: 14px; text-shadow: 0 1px 4px rgba(0,30,60,.8); pointer-events: none; transition: opacity .6s; }
       #rotate { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: #10233a; color: #fff; font-size: 20px; text-align: center; line-height: 2; }
-      @media (orientation: portrait) { #rotate { display: flex; } }
+      @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
+      #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #16243a; color: #f4e6d4; font-size: 18px; letter-spacing: .1em; }
     </style>
   </head>
   <body>
@@ -23,6 +24,7 @@
     <div id="hud"><div id="speed">0 km/h</div><div id="dist">0 m</div></div>
     <div id="hint">画面の左側を指で押して、左右に動かすと曲がる（下：ブレーキ／上：加速）</div>
     <div id="stick"><div id="knob"></div></div>
+    <div id="loading">雪山を準備中…</div>
     <div id="rotate">📱↻<br />スマホを横にしてね</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
