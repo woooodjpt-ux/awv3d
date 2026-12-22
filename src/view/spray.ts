@@ -22,7 +22,9 @@ export function createPowder(scene: THREE.Scene, scale: { value: number }) {
     vertexShader: /* glsl */ `
       attribute vec3 info; varying vec2 vI; varying vec3 vRel; uniform float scale;
       void main(){ vI = info.yz; vRel = position - cameraPosition; vec4 mv = viewMatrix * vec4(position,1.);
-        gl_Position = projectionMatrix * mv; float s = info.x * scale / max(.3, -mv.z); gl_PointSize = min(s, scale * .45); vI.x *= smoothstep(.5, 1.6, -mv.z); }`,
+        gl_Position = projectionMatrix * mv; float s = info.x * scale / max(.3, -mv.z); gl_PointSize = min(s, scale * .3);
+        // カメラに近い雪は透明にする。画面を覆ってちかちかするのを防ぐ
+        vI.x *= smoothstep(1.7, 3.9, -mv.z); }`,
     fragmentShader: /* glsl */ `
       varying vec2 vI; varying vec3 vRel; ${NOISE_GLSL}
       void main(){
@@ -32,7 +34,8 @@ export function createPowder(scene: THREE.Scene, scale: { value: number }) {
         float a = smoothstep(1., .1, r + (n - .5) * .7) * vI.x;
         if (a < .004) discard;
         float thru = pow(max(dot(normalize(vRel), ${SUN_G}), 0.), 3.);
-        vec3 c = vec3(.62,.72,.92) * .85 + vec3(1.35,.98,.68) * (.45 + thru * 2.4) * (.55 + n * .7);
+        vec3 c = vec3(.62,.72,.92) * .85 + vec3(1.35,.98,.68) * (.42 + thru * .75) * (.55 + n * .7);
+        c = min(c, vec3(1.25, 1.16, 1.08));
         gl_FragColor = vec4(c, a);
       }`,
     transparent: true,

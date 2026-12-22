@@ -155,9 +155,11 @@ function draw(dt: number) {
   };
   const cut = Math.min(1, Math.abs(steer) ** 1.3 + brake * 1.2);
   const flow = state.speed / 22;
-  const throwDir = side.clone().multiplyScalar(-Math.sign(bank || 1) * cut * 4.5 * flow * (1 - brake)).addScaledVector(fwd, state.speed * (0.35 + 0.35 * brake));
+  const throwDir = side.clone().multiplyScalar(-Math.sign(bank || 1) * cut * 4.5 * flow * (1 - brake)).addScaledVector(fwd, state.speed * (0.35 + 0.75 * brake));
+  // ブレーキの雪は、カメラに向かわないように、前と左右の低い所へ飛ばす
+  throwDir.addScaledVector(side, brake * (Math.random() < 0.5 ? -1 : 1) * (2 + state.speed * 0.16));
   const budget = Q.powder * dt * flow;
-  powder.emit(on(-0.7), on(0.35), throwDir, budget * (0.1 + cut * 0.95), 0.35 + cut * 0.75 * Math.min(1.3, flow + 0.3));
+  powder.emit(on(-0.7), on(0.35), throwDir, budget * (0.1 + cut * 0.95) * (1 - brake * 0.6), (0.35 + cut * 0.75 * Math.min(1.3, flow + 0.3)) * (1 - brake * 0.5));
   powder.update(dt);
 
   // カメラ：低く、近く。速いほど広く見せる
