@@ -1,23 +1,78 @@
 import { CONFIG } from './config.ts';
+import { heightAt } from './terrain.ts';
 
 export interface Input {
-  steer: number; // -1（左）〜 1（右）
+  steer: number; // -1（左）〜 1（右）。空中では回転の向き
   lean: number; // -1（ブレーキ）〜 1（前かがみ）
+  jump: boolean; // 押している間ためて、離すと跳ぶ
+  spin: boolean;
+  grab: boolean;
 }
 
 export interface State {
   x: number;
   d: number; // 下った距離
+  y: number; // 板の高さ
   heading: number; // 0 が真下、正が右
   speed: number;
   time: number;
+  air: boolean;
+  vy: number; // 空中での上下の速さ
+  charge: number; // ジャンプのため 0〜1
+  spin: number; // 進む向きに対する板の回転。πの倍数ならまっすぐ（奇数倍は後ろ向き）
+  spinV: number;
+  spinDir: number;
+  grab: boolean;
+  crash: number; // 転んでいる残り時間。0 なら転んでいない
+  impact: number; // 最後の着地の強さ（m/秒）
 }
 
-export const createState = (): State => ({ x: 0, d: 0, heading: 0, speed: CONFIG.startSpeed, time: 0 });
+export const createState = (): State => ({
+  x: 0, d: 0, y: heightAt(0, 0), heading: 0, speed: CONFIG.startSpeed, time: 0,
+  air: false, vy: 0, charge: 0, spin: 0, spinV: 0, spinDir: 1, grab: false, crash: 0, impact: 0,
+});
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-export function step(s: State, input: Input, dt: number): void {
+/** 板がまっすぐな向き（前か後ろ）から、どれだけずれているか */
+export const misalign = (spin: number) => spin - Math.round(spin / Math.PI) * Math.PI;
+
+/** 進む向きに少し進んだときの、雪面の上下の速さ */
+const groundRate = (s: State) => {
+  const dx = Math.sin(s.heading) * 0.3;
+  const dd = Math.cos(s.heading) * 0.3;
+  return ((heightAt(s.x + dx, s.d + dd) - heightAt(s.x - dx, s.d - dd)) / 0.6) * s.speed;
+};
+
+function move(s: State, dt: number): void {
+  s.x += Math.sin(s.heading) * s.speed * dt;
+  s.d += Math.cos(s.heading) * s.speed * dt;
+  if (Math.abs(s.x) > CONFIG.maxX) {
+    s.x = clamp(s.x, -CONFIG.maxX, CONFIG.maxX);
+    s.heading *= Math.exp(-6 * dt);
+  }
+}
+
+function fly(s: State, input: Input, dt: number): void {
+  if (Math.abs(input.steer) > 0.25) s.spinDir = Math.sign(input.steer);
+  s.spinV += ((input.spin ? s.spinDir * CONFIG.spinRate : 0) - s.spinV) * (1 - Math.exp(-CONFIG.spinEase * dt));
+  s.spin += s.spinV * dt;
+  if (!input.spin) s.spin -= clamp(misalign(s.spin), -CONFIG.spinAssist * dt, CONFIG.spinAssist * dt);
+  s.grab = input.grab;
+  s.vy -= CONFIG.airGravity * dt;
+  s.y += s.vy * dt;
+  move(s, dt);
+
+  const ground = heightAt(s.x, s.d);
+  if (s.y > ground) return;
+  s.impact = Math.max(0, groundRate(s) - s.vy);
+  s.y = ground;
+  s.air = s.grab = false;
+  s.vy = s.spinV = 0;
+  if (Math.abs(misalign(s.spin)) > CONFIG.landTolerance) s.crash = CONFIG.crashTime;
+}
+
+function slide(s: State, input: Input, dt: number): void {
   const steer = clamp(input.steer, -1, 1);
   const lean = clamp(input.lean, -1, 1);
   const turn = steer * CONFIG.turnRate * dt;
@@ -33,12 +88,42 @@ export function step(s: State, input: Input, dt: number): void {
     Math.max(0, -lean) * CONFIG.brake;
   s.speed += accel * dt - Math.abs(turn) * s.speed * CONFIG.turnScrub;
   s.speed = Math.max(CONFIG.minSpeed, s.speed);
+  // 着地で残った小さなずれを、滑りながら直す
+  s.spin -= misalign(s.spin) * (1 - Math.exp(-9 * dt));
 
-  s.x += Math.sin(s.heading) * s.speed * dt;
-  s.d += Math.cos(s.heading) * s.speed * dt;
-  if (Math.abs(s.x) > CONFIG.maxX) {
-    s.x = clamp(s.x, -CONFIG.maxX, CONFIG.maxX);
-    s.heading *= Math.exp(-6 * dt);
+  if (input.jump) {
+    s.charge = Math.min(1, s.charge + dt / CONFIG.chargeTime);
+  } else if (s.charge > 0) {
+    // 下り坂の途中でも損をしないように、平均の斜面より下向きには跳び出さない
+    const slope = -Math.tan(CONFIG.slope) * Math.cos(s.heading) * s.speed;
+    s.vy = Math.max(slope, groundRate(s)) + CONFIG.jumpMin + (CONFIG.jumpMax - CONFIG.jumpMin) * s.charge;
+    s.charge = 0;
+    s.air = true;
+    return;
   }
+  move(s, dt);
+  s.y = heightAt(s.x, s.d);
+}
+
+function tumble(s: State, dt: number): void {
+  s.charge = 0;
+  s.crash = Math.max(0, s.crash - dt);
+  s.speed += (CONFIG.minSpeed * 0.4 - s.speed) * (1 - Math.exp(-CONFIG.crashSlow * dt));
+  s.heading *= Math.exp(-2 * dt);
+  // 起き上がりながら、前向きに戻る
+  const front = Math.round(s.spin / (2 * Math.PI)) * 2 * Math.PI;
+  if (s.crash < CONFIG.crashTime * 0.5) s.spin += (front - s.spin) * (1 - Math.exp(-8 * dt));
+  if (s.crash === 0) {
+    s.spin = front;
+    s.speed = Math.max(CONFIG.minSpeed, s.speed);
+  }
+  move(s, dt);
+  s.y = heightAt(s.x, s.d);
+}
+
+export function step(s: State, input: Input, dt: number): void {
+  if (s.crash > 0) tumble(s, dt);
+  else if (s.air) fly(s, input, dt);
+  else slide(s, input, dt);
   s.time += dt;
 }

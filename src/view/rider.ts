@@ -9,6 +9,11 @@ export interface Pose {
   tuck: number; // 前かがみ 0〜1
   brake: number; // ブレーキ 0〜1
   bob: number; // 雪面の揺れをひざで吸う量
+  crouch: number; // ジャンプのためと、着地の沈み込み 0〜1
+  air: number; // 空中 0〜1
+  grab: number; // 板をつかむ 0〜1
+  fall: number; // 転ぶ 0〜1
+  back: number; // 後ろ向きに滑る 0〜1
   time: number;
 }
 
@@ -17,12 +22,17 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 // 板は進む向き（-z）に長い。体の正面は +x、前の手足は -z 側
 interface Key { pelvis: V; neck: V; front: V; back: V; yaw: number }
-const KEYS: Record<'ride' | 'toe' | 'heel' | 'tuck' | 'brake', Key> = {
+const KEYS: Record<'ride' | 'toe' | 'heel' | 'tuck' | 'brake' | 'crouch' | 'air' | 'grab' | 'fall', Key> = {
   ride: { pelvis: V(-0.15, 0.66, 0.04), neck: V(0.09, 1.1, -0.05), front: V(0.3, 0.86, -0.5), back: V(0.12, 0.92, 0.5), yaw: 0.45 },
   toe: { pelvis: V(-0.02, 0.6, 0.03), neck: V(0.17, 1.04, -0.05), front: V(0.52, 0.72, -0.4), back: V(0.3, 0.98, 0.5), yaw: 0.35 },
   heel: { pelvis: V(-0.3, 0.5, 0.03), neck: V(0.05, 0.92, -0.06), front: V(0.33, 0.95, -0.48), back: V(-0.12, 0.92, 0.5), yaw: 0.6 },
   tuck: { pelvis: V(-0.22, 0.48, 0.07), neck: V(0.12, 0.83, -0.16), front: V(0.36, 0.56, -0.36), back: V(0.22, 0.52, 0.2), yaw: 0.7 },
   brake: { pelvis: V(-0.34, 0.5, 0.0), neck: V(0.02, 0.94, 0.0), front: V(0.3, 1.0, -0.5), back: V(0.25, 1.02, 0.52), yaw: 0.15 },
+  crouch: { pelvis: V(-0.27, 0.42, 0.02), neck: V(0.12, 0.8, -0.05), front: V(0.34, 0.5, -0.42), back: V(-0.22, 0.6, 0.5), yaw: 0.45 },
+  air: { pelvis: V(-0.17, 0.55, 0.02), neck: V(0.08, 0.98, -0.03), front: V(0.28, 1.0, -0.6), back: V(0.12, 0.98, 0.6), yaw: 0.35 },
+  // 後ろの手で、両足の間のつま先側をつかむ
+  grab: { pelvis: V(-0.24, 0.38, 0.03), neck: V(0.1, 0.68, 0.0), front: V(-0.02, 1.0, -0.62), back: V(0.19, 0.15, 0.06), yaw: 0.25 },
+  fall: { pelvis: V(-0.5, 0.17, 0.02), neck: V(-0.82, 0.5, 0.04), front: V(-0.6, 0.72, -0.62), back: V(-0.95, 0.12, 0.6), yaw: 0.1 },
 };
 
 /** 2本の骨（ももとすね、上腕と前腕）の曲がる場所を求める */
@@ -353,11 +363,22 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
   // ── 板
   roll.add(...createBoard());
 
-  const setPose = ({ steer, bank, tuck, brake, bob, time }: Pose) => {
+  /** 後ろ向きに滑るときは、前後の役割を入れかえる */
+  const flipped = (k: Key): Key => {
+    const z = (v: V) => V(v.x, v.y, -v.z);
+    return { pelvis: z(k.pelvis), neck: z(k.neck), front: z(k.back), back: z(k.front), yaw: -k.yaw };
+  };
+
+  const setPose = ({ steer, bank, tuck, brake, bob, crouch, air, grab, fall, back: rev, time }: Pose) => {
     const s = Math.abs(steer);
     let key = mixKey(KEYS.ride, steer > 0 ? KEYS.toe : KEYS.heel, s);
     key = mixKey(key, KEYS.tuck, tuck * (1 - s * 0.45));
     key = mixKey(key, KEYS.brake, brake);
+    if (rev > 0) key = mixKey(key, flipped(key), rev);
+    key = mixKey(key, KEYS.air, air);
+    key = mixKey(key, KEYS.crouch, crouch);
+    key = mixKey(key, KEYS.grab, grab);
+    key = mixKey(key, KEYS.fall, fall);
     // 呼吸と、雪面の細かい揺れ
     const sway = Math.sin(time * 2.1) * 0.012;
     key.pelvis.y += bob;
@@ -365,7 +386,7 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
     key.neck.z += sway;
     key.front.add(V(Math.sin(time * 3.3) * 0.02, bob * 0.4 + Math.sin(time * 4.7) * 0.018, 0));
     key.back.add(V(Math.sin(time * 2.9 + 1) * 0.02, bob * 0.3 + Math.sin(time * 4.1 + 2) * 0.022, 0));
-    const p = solve(key, 1.25 + steer * -0.25 + brake * 0.25);
+    const p = solve(key, (1.25 + steer * -0.25 + brake * 0.25) * (1 - rev * 2) * (1 - fall * 0.7));
     p.frames.forEach((m, i) => bones[i]!.matrixWorld.copy(m));
     skeleton.update();
     back.matrix.copy(p.frames[1]!);
@@ -375,7 +396,7 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
     roll.rotation.z = -bank;
     roll.position.y = Math.abs(Math.sin(bank)) * 0.115;
   };
-  setPose({ steer: 0, bank: 0, tuck: 0, brake: 0, bob: 0, time: 0 });
+  setPose({ steer: 0, bank: 0, tuck: 0, brake: 0, bob: 0, crouch: 0, air: 0, grab: 0, fall: 0, back: 0, time: 0 });
   return { object, setPose };
 }
 

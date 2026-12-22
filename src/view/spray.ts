@@ -75,7 +75,7 @@ export function createPowder(scene: THREE.Scene, scale: { value: number }) {
           continue;
         }
         age[i]! += dt;
-        const t = age[i]! / span[i]!;
+        const t = Math.min(1, age[i]! / span[i]!); // 1 を超えると濃さが計算できない値になり、画面が真っ白に壊れる
         const grain = kind[i] === 1;
         const slow = Math.exp(-(grain ? 0.8 : 3.2) * dt);
         for (let a = 0; a < 3; a++) {

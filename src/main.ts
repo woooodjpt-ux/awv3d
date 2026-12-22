@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createState, step } from './game/sim.ts';
 import { heightAt } from './game/terrain.ts';
-import { createStick } from './input/stick.ts';
+import { createControls } from './input/controls.ts';
 import { createCloudSea, createSky, installHaze, SUN } from './view/atmosphere.ts';
 import { createPost } from './view/post.ts';
 import { HIGH, Q } from './view/quality.ts';
@@ -52,14 +52,15 @@ const pointScale = { value: 1 };
 const powder = createPowder(scene, pointScale);
 const dust = createDust(scene, pointScale);
 const trail = createTrail(scene);
-const stick = createStick();
+const controls = createControls();
 const state = createState();
 const post = createPost(renderer);
 
 const speedEl = document.getElementById('speed')!;
 const distEl = document.getElementById('dist')!;
+const jumpEl = document.getElementById('jump')!;
 const hint = document.getElementById('hint')!;
-if (!window.matchMedia('(pointer: coarse)').matches) hint.textContent = '← → で曲がる　↑ で加速　↓ でブレーキ';
+if (!window.matchMedia('(pointer: coarse)').matches) hint.textContent = '← → 曲がる　↑ 加速　↓ ブレーキ　スペース ジャンプ（長押しで高く）　空中で D 回転・F グラブ';
 
 let ratio = Math.min(window.devicePixelRatio, Q.pixelRatio);
 const resize = () => {
@@ -92,6 +93,15 @@ let brake = 0;
 let bob = 0;
 let bobV = 0;
 let lastSlope = 0;
+let crouch = 0;
+let squash = 0; // 着地の沈み込み
+let airy = 0;
+let grab = 0;
+let fall = 0;
+let back = 0;
+let wasAir = false;
+let burst = 0; // これから舞わせる着地の雪の量
+let burstPower = 0;
 let camHeading = 0;
 let camRoll = 0;
 let pace = 1 / 60;
@@ -111,7 +121,7 @@ function keepSmooth(raw: number) {
 }
 
 function draw(dt: number) {
-  const input = stick.read();
+  const input = controls.read();
   acc += dt;
   while (acc >= STEP) {
     step(state, input, STEP);
@@ -122,13 +132,32 @@ function draw(dt: number) {
   const ad = state.d + Math.cos(state.heading) * state.speed * acc;
 
   const ease = (rate: number) => 1 - Math.exp(-rate * dt);
-  steer += (input.steer - steer) * ease(6);
-  tuck += (Math.max(0, input.lean) - tuck) * ease(5);
-  brake += (Math.max(0, -input.lean) - brake) * ease(7);
+  const down = state.crash > 0;
+  const riding = !state.air && !down;
+  steer += ((riding ? input.steer : 0) - steer) * ease(6);
+  tuck += ((riding ? Math.max(0, input.lean) : 0) - tuck) * ease(5);
+  brake += ((riding ? Math.max(0, -input.lean) : 0) - brake) * ease(7);
   bank += (steer * Math.min(0.78, 0.2 + state.speed * 0.028) - bank) * ease(7);
 
+  const landed = wasAir && !state.air;
+  const left = !wasAir && state.air;
+  wasAir = state.air;
+  if (landed) squash = Math.min(1, 0.3 + state.impact * 0.12);
+  squash *= 1 - ease(5);
+  crouch += (Math.max(state.charge * 0.95, squash) - crouch) * ease(landed ? 60 : 16);
+  airy += (Number(state.air) - airy) * ease(9);
+  grab += (Number(state.grab) - grab) * ease(13);
+  fall += (Number(state.crash > 0.55) - fall) * ease(down ? 11 : 6);
+  const spin = state.spin + state.spinV * acc;
+  const facing = Math.cos(spin); // 1 は前向き、-1 は後ろ向き
+  if (riding) back += (Number(facing < 0) - back) * ease(7);
+  else if (down) back *= 1 - ease(7);
+
   const at = ground(ax, ad);
-  normal.lerp(normalAt(ax, ad), ease(10)).normalize();
+  const floor = at.y;
+  if (state.air) at.y = Math.max(floor, state.y + state.vy * acc);
+  const height = at.y - floor;
+  normal.lerp(normalAt(ax, ad), ease(state.air ? 2.5 : 10)).normalize();
   const slope = (heightAt(ax, ad + 0.4) - heightAt(ax, ad - 0.4)) / 0.8;
   if (dt > 0) {
     bobV += ((slope - lastSlope) * state.speed * 0.5 - bob * 130 - bobV * 13 * 1) * dt + (slope - lastSlope) * -state.speed * 0.12;
@@ -136,17 +165,20 @@ function draw(dt: number) {
   }
   lastSlope = slope;
 
-  const skid = brake * 1.15 + steer * 0.16;
-  rider.setPose({ steer, bank: bank - brake * 0.3, tuck, brake, bob, time: state.time });
+  const skid = brake * 1.15 * facing + steer * 0.16;
+  rider.setPose({
+    steer: steer * facing, bank: bank * facing - brake * 0.3 + state.spinV * 0.03 * airy, tuck, brake, bob: bob * (1 - airy),
+    crouch, air: airy, grab, fall, back, time: state.time,
+  });
   rider.object.position.copy(at);
-  rider.object.quaternion.setFromUnitVectors(UP, normal).multiply(q.setFromAxisAngle(UP, -(state.heading + skid)));
+  rider.object.quaternion.setFromUnitVectors(UP, normal).multiply(q.setFromAxisAngle(UP, -(state.heading + skid + spin)));
 
   // 跡と粉雪
   const fwd = new THREE.Vector3(Math.sin(state.heading), 0, -Math.cos(state.heading));
   const side = new THREE.Vector3(-fwd.z, 0, fwd.x);
   const edge = Math.min(1, Math.abs(bank) * 1.6);
-  trail.add(at.clone().addScaledVector(side, Math.sign(bank) * edge * 0.09), side, 0.13 - edge * 0.05 + brake * 0.42, 0.75 + edge * 0.25);
-  const nose = new THREE.Vector3(Math.sin(state.heading + skid), 0, -Math.cos(state.heading + skid));
+  trail.add(at.clone().addScaledVector(side, Math.sign(bank) * edge * 0.09), side, 0.13 - edge * 0.05 + brake * 0.42 + fall * 0.35, state.air ? 0 : 0.75 + edge * 0.25);
+  const nose = new THREE.Vector3(Math.sin(state.heading + skid + spin), 0, -Math.cos(state.heading + skid + spin));
   const inside = side.clone().multiplyScalar(Math.sign(bank || 1) * edge * 0.12);
   const on = (k: number) => {
     const p = at.clone().addScaledVector(nose, k).add(inside);
@@ -159,19 +191,32 @@ function draw(dt: number) {
   // ブレーキの雪は、カメラに向かわないように、前と左右の低い所へ飛ばす
   throwDir.addScaledVector(side, brake * (Math.random() < 0.5 ? -1 : 1) * (2 + state.speed * 0.16));
   const budget = Q.powder * dt * flow;
-  powder.emit(on(-0.7), on(0.35), throwDir, budget * (0.1 + cut * 0.95) * (1 - brake * 0.6), (0.35 + cut * 0.75 * Math.min(1.3, flow + 0.3)) * (1 - brake * 0.5));
+  if (riding) powder.emit(on(-0.7), on(0.35), throwDir, budget * (0.1 + cut * 0.95) * (1 - brake * 0.6), (0.35 + cut * 0.75 * Math.min(1.3, flow + 0.3)) * (1 - brake * 0.5));
+  // 跳び出し、着地、転倒の雪。左右と前へ低く飛ばす
+  const puff = (amount: number, power: number) => {
+    for (const s of [-1, 1])
+      powder.emit(on(-0.7), on(0.7), side.clone().multiplyScalar(s * (1.5 + power * 2.5)).addScaledVector(fwd, state.speed * 0.8), Q.powder * amount * 0.5, power);
+  };
+  if (left) puff(0.03, 0.4);
+  if (landed) {
+    burst = down ? 0.16 : 0.04 + state.impact * 0.01;
+    burstPower = down ? 0.9 : 0.3 + state.impact * 0.06;
+  }
+  puff(burst * ease(9), burstPower);
+  burst *= 1 - ease(9);
+  if (down && fall > 0.3) puff(dt * 0.7 * Math.min(1, state.speed / 10), 0.7);
   powder.update(dt);
 
   // カメラ：低く、近く。速いほど広く見せる
   camHeading += (state.heading * 0.72 - camHeading) * ease(3.6);
   camRoll += (-bank * 0.16 - camRoll) * ease(4);
   view.x += (ax - view.x) * ease(16);
-  view.y = at.y;
+  view.y = floor + height * 0.62; // 跳ぶと、画面の中でも体が上がって見える
   view.d = ad;
   const fast = THREE.MathUtils.smoothstep(state.speed, 8, 26);
-  const back = 3.7 - fast * 0.35;
-  const cx = view.x - Math.sin(camHeading) * back + 0.25;
-  const cd = view.d - Math.cos(camHeading) * back;
+  const away = 3.7 - fast * 0.35 + height * 0.45;
+  const cx = view.x - Math.sin(camHeading) * away + 0.25;
+  const cd = view.d - Math.cos(camHeading) * away;
   const shake = fast * 0.012;
   const t = state.time;
   camera.position.set(cx + Math.sin(t * 31) * shake, Math.max(heightAt(cx, cd) + 0.75, view.y + 1.95 - tuck * 0.25) + Math.sin(t * 37 + 1) * shake, -cd);
@@ -203,6 +248,9 @@ function draw(dt: number) {
 
   speedEl.textContent = `${Math.round(state.speed * 3.6)} km/h`;
   distEl.textContent = `${Math.floor(state.d)} m`;
+  jumpEl.style.setProperty('--charge', state.charge.toFixed(3));
+  document.body.classList.toggle('air', state.air);
+  if (left) hint.style.opacity = '0';
   renderer.info.reset();
   post.render(scene, camera, dt, t);
 }
@@ -211,7 +259,7 @@ function frame(now: number) {
   requestAnimationFrame(frame);
   const raw = (now - last) / 1000;
   last = now;
-  if (portrait.matches || document.hidden) return stick.reset();
+  if (portrait.matches || document.hidden) return controls.reset();
   keepSmooth(raw);
   draw(Math.min(0.05, raw));
   Object.assign(window, { __awv: { state, ratio, high: HIGH, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } });
