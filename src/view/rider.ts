@@ -1,15 +1,18 @@
 import * as THREE from 'three';
+import { pick, type Board, type Look } from '../game/wardrobe.ts';
 import { NOISE_GLSL } from './atmosphere.ts';
 import { Q } from './quality.ts';
 import { blend, FOOT_Z, KEYS, lookOf, solve, V, type Pose } from './pose.ts';
 import { ball, box, cone, join, noise3, sculpt, smax, smin, type Shape } from './sculpt.ts';
 
 /** 布や革の質感。color には rest（体に貼りついた座標）から色を決める式を書く */
-function cloth(color: string, roughness: number, fold: number, weave = 0.25): THREE.MeshStandardMaterial {
+function cloth(color: string, roughness: number, fold: number, weave = 0.25, dye: Record<string, { value: THREE.Color | number }> = {}): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness });
   // 服ごとに別の描き方として扱わせる（ないと最初の服の色が全部に使われる）
   mat.customProgramCacheKey = () => `${color}|${fold}|${weave}`;
+  const dyes = Object.entries(dye).map(([n, u]) => `uniform ${typeof u.value === 'number' ? 'float' : 'vec3'} ${n};`).join(' ');
   mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, dye);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
@@ -17,7 +20,7 @@ function cloth(color: string, roughness: number, fold: number, weave = 0.25): TH
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>
-        varying vec3 vRest; ${NOISE_GLSL}
+        varying vec3 vRest; ${dyes} ${NOISE_GLSL}
         float foldAt(vec3 p){
           float a = vn(vec2(p.y*21. + p.x*6. - p.z*5., p.z*8. - p.x*7.)), b = vn(vec2(p.y*37. - p.z*13., p.x*15. + p.z*9.));
           return smoothstep(0., 1., a)*.68 + smoothstep(0., 1., b)*.32;
@@ -59,8 +62,11 @@ const segDist = (p: V, a: V, b: V) => {
   return p.distanceTo(a.clone().addScaledVector(ab, t));
 };
 
-export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
+export function createRider(): { object: THREE.Group; setPose(p: Pose): void; setLook(l: Look): void } {
   const object = new THREE.Group();
+  // 着せ替えで変わる色
+  const dye = () => ({ value: new THREE.Color() });
+  const color = { uMain: dye(), uYoke: dye(), uLine: dye(), uPants: dye(), uBand: dye(), uStripe: dye(), uPlaid: { value: 0 }, uFur: { value: 0 } };
   const roll = new THREE.Group(); // 板ごと傾く
   object.add(roll);
   const cell = Q.bodyCell;
@@ -157,27 +163,34 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
     roll.add(mesh);
   };
 
+  const at3 = (v: V) => `vec3(${v.toArray().map((n) => n.toFixed(3)).join(',')})`;
   const yoke = (k.neck.y - 0.12).toFixed(3);
   skin(
     jacket, [0, 1, 2, 3, 4, 5, 6, 8], [0.07, 0.07, 0, 0, 0, 0, 0.03, 0.03],
     cloth(
-      `vec3 jc = vec3(.62,.115,.035);
+      `vec3 jc = uMain;
+       float cy = smoothstep(.46,.54, abs(fract(rest.y*7.)*2.-1.)), cx = smoothstep(.46,.54, abs(fract((rest.z + rest.x*.6)*7.)*2.-1.));
+       jc *= mix(1., (1. - .72*cy) * (1. - .72*cx), uPlaid);
        float yk = smoothstep(-.004, .004, rest.y - ${yoke} - rest.x*.35);
-       jc = mix(jc, vec3(.030,.036,.045), yk);
-       jc = mix(jc, vec3(.80,.74,.62), smoothstep(.013,.010, abs(rest.y - ${yoke} - rest.x*.35 + .014)));
+       jc = mix(jc, uYoke, yk);
+       jc = mix(jc, uLine, smoothstep(.013,.010, abs(rest.y - ${yoke} - rest.x*.35 + .014)));
+       float hem = rest.y - ${(k.pelvis.y - 0.1).toFixed(3)} - (rest.x - ${k.pelvis.x.toFixed(3)}) * .3;
+       float cuff = min(distance(rest, ${at3(f.wrist)}), distance(rest, ${at3(b.wrist)}));
+       float fur = max(smoothstep(.062, .052, hem), smoothstep(.088, .078, cuff)) * uFur;
+       jc = mix(jc, vec3(.80,.79,.76) * (.8 + .3*vn(vec2(rest.y*160. + rest.x*90., rest.z*170.))), fur);
        diffuseColor.rgb = jc;`,
-      0.62, 1,
+      0.62, 1, 0.25, { uMain: color.uMain, uYoke: color.uYoke, uLine: color.uLine, uPlaid: color.uPlaid, uFur: color.uFur },
     ),
     V(-0.45, 0.42, -0.72), V(0.5, 1.34, 0.72),
   );
   skin(
     pants, [0, 6, 7, 8, 9], [0.06, 0, 0, 0, 0],
     cloth(
-      `diffuseColor.rgb = vec3(.085,.095,.082);
+      `diffuseColor.rgb = uPants;
        float cn = vn(vec2(rest.z*46. + rest.x*38., rest.y*40.))*.5 + vn(vec2(rest.z*120. - rest.x*90., rest.y*110.))*.5;
        float cling = smoothstep(.60, .95, cn + (.33 - rest.y)*1.3) * .75;
        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.85,.89,.95), cling);`,
-      0.8, 1,
+      0.8, 1, 0.25, { uPants: color.uPants },
     ),
     V(-0.42, 0.12, -0.5), V(0.42, 0.84, 0.5),
   );
@@ -206,6 +219,8 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
 
   // ── 頭（+x が顔の向き）
   const head = holder();
+  const shellMat = plain(0x16181c, 0.32, 0.05);
+  const lensMat = plain(0xff7a2a, 0.06, 1);
   const shell = ball(V(-0.008, 0.018, 0), 0.148, 0.135, 0.122);
   const cuts = [-0.05, 0, 0.05].map((z) => cone(V(-0.09, 0.15, z), V(0.05, 0.165, z), 0.013, 0.01));
   solid(head, (x, y, z) => {
@@ -214,14 +229,14 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
     d = smax(d, -0.088 - y - x * 0.25, 0.012);
     for (const c of cuts) d = smax(d, -c(x, y, z), 0.008);
     return d;
-  }, V(-0.18, -0.13, -0.15), V(0.16, 0.18, 0.15), fine * 0.8, plain(0x16181c, 0.32, 0.05));
+  }, V(-0.18, -0.13, -0.15), V(0.16, 0.18, 0.15), fine * 0.8, shellMat);
   solid(head, (x, y, z) => ball(V(0.012, -0.045, 0), 0.095, 0.115, 0.08)(x, y, z) + (noise3(x * 14, y * 60, z * 14, 94) - 0.5) * 0.01, V(-0.12, -0.18, -0.11), V(0.13, 0.09, 0.11), fine, cloth('diffuseColor.rgb = vec3(.05,.10,.15);', 0.9, 0.7));
   const gog = ball(V(0.0, 0, 0), 0.128, 0.14, 0.112);
   const band = (h: number, grow: number, x0: number): Shape => (x, y, z) =>
     smax(smax(gog(x, y, z) - grow, Math.abs(y - 0.004) - h + Math.max(0, 0.02 - Math.abs(z)) * 0.5 * Number(y < 0), 0.014), x0 - x, 0.012);
   solid(head, band(0.047, 0.004, 0.045), V(0.02, -0.07, -0.14), V(0.16, 0.08, 0.14), fine * 0.7, plain(0x0c0d0f, 0.5));
-  solid(head, band(0.037, 0.012, 0.055), V(0.03, -0.06, -0.14), V(0.17, 0.07, 0.14), fine * 0.7, plain(0xff7a2a, 0.06, 1));
-  solid(head, (x, y, z) => smax(Math.abs(shell(x, y, z) - 0.002) - 0.004, Math.abs(y - 0.012 + x * 0.05) - 0.019, 0.004), V(-0.18, -0.03, -0.15), V(0.08, 0.05, 0.15), fine * 0.6, cloth('diffuseColor.rgb = mix(vec3(.75,.70,.60), vec3(.55,.10,.03), step(abs(rest.y-.012), .006));', 0.8, 0.1));
+  solid(head, band(0.037, 0.012, 0.055), V(0.03, -0.06, -0.14), V(0.17, 0.07, 0.14), fine * 0.7, lensMat);
+  solid(head, (x, y, z) => smax(Math.abs(shell(x, y, z) - 0.002) - 0.004, Math.abs(y - 0.012 + x * 0.05) - 0.019, 0.004), V(-0.18, -0.03, -0.15), V(0.08, 0.05, 0.15), fine * 0.6, cloth('diffuseColor.rgb = mix(uBand, uStripe, step(abs(rest.y-.012), .006));', 0.8, 0.1, 0.25, { uBand: color.uBand, uStripe: color.uStripe }));
 
   // ── 手袋（+y が指の向き、+x が手のひら側）
   const glove = (s: number): Shape =>
@@ -262,7 +277,25 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
   }
 
   // ── 板
-  roll.add(...createBoard());
+  const board = createBoard();
+  roll.add(...board.meshes);
+
+  const setLook = (look: Look) => {
+    const jacket = pick('jacket', look.jacket);
+    const helmet = pick('helmet', look.helmet);
+    color.uMain.value.set(jacket.main);
+    color.uYoke.value.set(jacket.yoke);
+    color.uLine.value.set(jacket.line);
+    color.uPlaid.value = Number(!!jacket.plaid);
+    color.uFur.value = Number(!!jacket.fur);
+    color.uPants.value.set(pick('pants', look.pants).main);
+    color.uBand.value.set(helmet.band);
+    color.uStripe.value.set(helmet.stripe);
+    shellMat.color.set(helmet.main);
+    lensMat.color.set(helmet.lens);
+    board.paint(pick('board', look.board));
+  };
+  setLook({ jacket: '', pants: '', helmet: '', board: '' });
 
   // 腕の向き。胸→上腕→前腕の順に、余分なひねりを加えずに曲げる（ひねると袖がしぼられてつぶれる）
   const turnOf = (m: THREE.Matrix4) => new THREE.Quaternion().setFromRotationMatrix(m);
@@ -321,10 +354,10 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
     roll.position.y = Math.abs(Math.sin(pose.bank)) * 0.115;
   };
   setPose({ steer: 0, bank: 0, tuck: 0, brake: 0, bob: 0, crouch: 0, air: 0, grab: 0, fall: 0, flail: 0, rise: 0, back: 0, spin: 0, time: 0 });
-  return { object, setPose };
+  return { object, setPose, setLook };
 }
 
-function createBoard(): THREE.Mesh[] {
+function createBoard(): { meshes: THREE.Mesh[]; paint(b: Board): void } {
   const L = 0.78;
   const N = 56;
   const M = 10;
@@ -372,8 +405,8 @@ function createBoard(): THREE.Mesh[] {
     return t;
   };
   // 山の稜線を重ねた、このゲームだけの柄
-  const ridges = (g: CanvasRenderingContext2D) => {
-    ['#c9502a', '#e08a3c', '#efe3cf', '#1d5a68'].forEach((c, i) => {
+  const ridges = (colors: string[]) => (g: CanvasRenderingContext2D) => {
+    colors.forEach((c, i) => {
       g.fillStyle = c;
       for (const flip of [0, 1]) {
         g.beginPath();
@@ -390,8 +423,7 @@ function createBoard(): THREE.Mesh[] {
       }
     });
   };
-  const top = new THREE.Mesh(surface(0.012, false), plain(0xffffff, 0.22, 0, { map: art('#14171c', ridges) }));
-  const base = new THREE.Mesh(surface(0, true), plain(0xffffff, 0.55, 0, { map: art('#d8622c', (g) => {
+  const logo = (g: CanvasRenderingContext2D) => {
     g.fillStyle = '#f3e7d3';
     g.font = '900 170px system-ui';
     g.translate(128, 512);
@@ -400,7 +432,21 @@ function createBoard(): THREE.Mesh[] {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText('AWV', 0, 0);
-  }) }));
+  };
+  // 最初の柄は、組み立てのあとの setLook で入る
+  const topMat = plain(0xffffff, 0.22, 0, { map: art('#000', () => {}) });
+  const baseMat = plain(0xffffff, 0.55, 0, { map: art('#000', () => {}) });
+  let now = '';
+  const paint = (b: Board) => {
+    if (b.id === now) return;
+    now = b.id;
+    topMat.map?.dispose();
+    baseMat.map?.dispose();
+    topMat.map = art(b.deck, ridges(b.peaks));
+    baseMat.map = art(b.base, logo);
+  };
+  const top = new THREE.Mesh(surface(0.012, false), topMat);
+  const base = new THREE.Mesh(surface(0, true), baseMat);
   const pos: number[] = [];
   const idx: number[] = [];
   const S = N * 2;
@@ -417,5 +463,5 @@ function createBoard(): THREE.Mesh[] {
   eg.computeVertexNormals();
   const edge = new THREE.Mesh(eg, plain(0x8c9097, 0.25, 0.9, { side: THREE.DoubleSide }));
   for (const m of [top, base, edge]) m.castShadow = true;
-  return [top, base, edge];
+  return { meshes: [top, base, edge], paint };
 }

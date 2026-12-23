@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { createSound, type Mode } from './audio/sound.ts';
 import { CONFIG } from './game/config.ts';
 import { createScore, total, track } from './game/scoring.ts';
 import { createState, step } from './game/sim.ts';
-import { cleanName, DEFAULT_NAME, loadBest, loadName, saveBest, saveName } from './game/storage.ts';
+import { cleanName, DEFAULT_NAME, loadBest, loadLook, loadName, loadSound, saveBest, saveLook, saveName, saveSound } from './game/storage.ts';
+import { pick, SLOTS, WARDROBE } from './game/wardrobe.ts';
 import { baseAt, heightAt } from './game/terrain.ts';
 import { createControls } from './input/controls.ts';
 import { createCloudSea, createSky, installHaze, SUN } from './view/atmosphere.ts';
@@ -73,7 +75,27 @@ const hint = document.getElementById('hint')!;
 // パソコンでは、操作の案内をいつも出しておく。スマホはボタンがあるので、最初に跳んだら消す
 const keyboard = !window.matchMedia('(pointer: coarse)').matches;
 if (keyboard)
-  hint.innerHTML = '<span><kbd>←</kbd> <kbd>→</kbd> 曲がる</span><span><kbd>↑</kbd> 加速</span><span><kbd>↓</kbd> ブレーキ</span><span><kbd>スペース</kbd> ジャンプ（長押しで高く）</span><span>空中で <kbd>D</kbd> 回転</span><span>空中で <kbd>F</kbd> グラブ</span>';
+  hint.innerHTML = '<span><kbd>←</kbd> <kbd>→</kbd> 曲がる</span><span><kbd>↑</kbd> 加速</span><span><kbd>↓</kbd> ブレーキ</span><span><kbd>スペース</kbd> ジャンプ（長押しで高く）</span><span>空中で <kbd>D</kbd> 回転</span><span>空中で <kbd>F</kbd> グラブ</span><span><kbd>M</kbd> 音</span><span><kbd>C</kbd> 着せ替え</span>';
+
+// 音：BGMと効果音 → 効果音だけ → 音なし、の順に切り替わる
+const sound = createSound(loadSound());
+const soundEl = document.getElementById('sound')!;
+const MODES: Record<Mode, { label: string; next: Mode }> = {
+  all: { label: '♪ 音あり', next: 'sfx' },
+  sfx: { label: '♪ 効果音だけ', next: 'off' },
+  off: { label: '♪ 音なし', next: 'all' },
+};
+soundEl.textContent = MODES[sound.mode].label;
+const switchSound = () => {
+  sound.setMode(MODES[sound.mode].next);
+  saveSound(sound.mode);
+  soundEl.textContent = MODES[sound.mode].label;
+  soundEl.blur(); // スペースで跳ぶときに、ボタンが押されないようにする
+};
+soundEl.addEventListener('click', switchSound);
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyM' && !e.repeat && !e.metaKey && !e.ctrlKey && !(e.target instanceof HTMLInputElement)) switchSound();
+});
 
 let ratio = Math.min(window.devicePixelRatio, Q.pixelRatio);
 const resize = () => {
@@ -242,7 +264,11 @@ function draw(dt: number) {
     for (const s of [-1, 1])
       powder.emit(on(-0.7), on(0.7), side.clone().multiplyScalar(s * (1.5 + power * 2.5)).addScaledVector(fwd, state.speed * 0.8), Q.powder * amount * 0.5, power);
   };
-  if (left) puff(0.03, 0.4);
+  if (left) {
+    puff(0.03, 0.4);
+    sound.jump();
+  }
+  if (landed && !down) sound.land(state.impact);
   if (landed || crashed) {
     burst = down ? 0.16 : 0.04 + state.impact * 0.01;
     burstPower = down ? 0.9 : 0.3 + state.impact * 0.06;
@@ -250,6 +276,7 @@ function draw(dt: number) {
   puff(burst * ease(9), burstPower);
   burst *= 1 - ease(9);
   if (crashed) {
+    sound.hit(1);
     jolt = 1;
     hits = 1;
     lean = Math.random() < 0.5 ? -1 : 1;
@@ -258,11 +285,13 @@ function draw(dt: number) {
   if (down && big && hits < 3 && roll > (hits === 1 ? 0.37 : 0.9)) {
     burst += 0.07;
     jolt = hits === 1 ? 0.8 : 0.5;
+    sound.hit(jolt);
     hits++;
   }
   jolt *= 1 - ease(6);
   if (down && hop < 0.15) puff(dt * 0.7 * Math.min(1, state.speed / 10), 0.7);
   powder.update(dt);
+  if (dt > 0) sound.update({ speed: state.speed, cut: riding ? Math.min(1, Math.abs(steer) * 1.1) : 0, brake, air: state.air, down, mult: score.mult });
 
   // カメラ：低く、近く。速いほど広く見せる
   camHeading += (state.heading * 0.72 - camHeading) * ease(3.6);
@@ -280,6 +309,16 @@ function draw(dt: number) {
   camera.up.set(Math.sin(-camRoll), Math.cos(camRoll), 0);
   camera.lookAt(view.x + Math.sin(camHeading) * 7 - 0.35, view.y - 0.55, -(view.d + Math.cos(camHeading) * 7));
   camera.fov += (58 + fast * 14 + tuck * 3 - camera.fov) * ease(3);
+  if (dressing) {
+    // 着せ替え中は、前から見せる。体は画面の左に寄せる
+    const a = 0.75 + Math.sin(performance.now() * 0.0005) * 0.75;
+    const from = new THREE.Vector3(Math.sin(a), 0, -Math.cos(a));
+    camera.position.copy(at).addScaledVector(from, 4.1).addScaledVector(UP, 0.2);
+    camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, -camera.position.z) + 0.5);
+    camera.up.copy(UP);
+    camera.lookAt(at.clone().addScaledVector(new THREE.Vector3().crossVectors(from, UP), -0.8).addScaledVector(UP, 0.62));
+    camera.fov = 36;
+  }
   camera.updateProjectionMatrix();
   pointScale.value = (window.innerHeight * ratio) / (2 * Math.tan((camera.fov * Math.PI) / 360));
 
@@ -332,6 +371,8 @@ function showGates() {
       const perfect = end && state.passed === CONFIG.gates;
       gatesEl.textContent = perfect ? `パーフェクト！ ${state.passed} / ${CONFIG.gates}　${plus(score.gateGain)}` : `${state.gateOk ? '旗門' : 'ミス'} ${state.passed} / ${CONFIG.gates}${state.gateOk ? `　${plus(score.gateGain)}` : ''}`;
       gatesEl.className = `show${perfect ? ' perfect' : state.gateOk ? '' : ' miss'}`;
+      if (perfect) sound.perfect();
+      else sound.gate(state.gateOk, state.passed);
       gateUntil = state.time + (end ? 2.6 : 2);
     }
   }
@@ -373,6 +414,7 @@ function showScore() {
   if (score.trickCount !== tricksSeen) {
     tricksSeen = score.trickCount;
     const t = score.trick!;
+    sound.trick(t.mult);
     announce(t.name, `${plus(t.points)}${t.mult > 1 ? `（×${t.mult}）` : ''}`);
   }
   if (score.falls !== fallsSeen) {
@@ -392,6 +434,7 @@ function showResult() {
   const old = loadBest();
   const isNew = sum > old;
   if (isNew) saveBest(sum);
+  sound.goal(isNew);
   const put = (id: string, text: string) => ($(id).textContent = text);
   put('who', name);
   put('total', sum.toLocaleString());
@@ -410,6 +453,57 @@ function showResult() {
   result.classList.add('show');
   document.body.classList.add('done');
 }
+
+// 着せ替え：滑りを止めて選ぶ。選んだ服はすぐに反映され、次に開いたときも残る
+let dressing = false;
+const look = loadLook();
+rider.setLook(look);
+const racks = $('racks');
+for (const { slot, label } of SLOTS) {
+  const rack = document.createElement('div');
+  rack.className = 'rack';
+  const title = document.createElement('b');
+  title.textContent = label;
+  const chosen = document.createElement('span');
+  const row = document.createElement('div');
+  const show = () => {
+    chosen.textContent = pick(slot, look[slot]).name;
+    [...row.children].forEach((b, i) => b.classList.toggle('on', WARDROBE[slot][i]!.id === look[slot]));
+  };
+  for (const o of WARDROBE[slot]) {
+    const b = document.createElement('button');
+    const [one, two] = 'peaks' in o ? [o.deck, o.peaks[1]] : 'yoke' in o ? [o.main, o.plaid ? '#24262b' : o.line] : 'band' in o ? [o.main, o.band] : [o.main, o.main];
+    b.style.background = `linear-gradient(135deg, ${one} 58%, ${two} 58%)`;
+    b.setAttribute('aria-label', `${label} ${o.name}`);
+    b.addEventListener('click', () => {
+      look[slot] = o.id;
+      rider.setLook(look);
+      saveLook(look);
+      show();
+    });
+    row.append(b);
+  }
+  show();
+  rack.append(title, chosen, row);
+  racks.append(rack);
+}
+const setDressing = (on: boolean) => {
+  if (naming || on === dressing) return;
+  dressing = on;
+  $('dress').classList.toggle('show', on);
+  document.body.classList.toggle('dressing', on);
+  camera.fov = 58;
+  controls.reset();
+  (document.activeElement as HTMLElement | null)?.blur();
+};
+$('wear').addEventListener('click', () => setDressing(true));
+$('rewear').addEventListener('click', () => setDressing(true));
+$('dressed').addEventListener('click', () => setDressing(false));
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.target instanceof HTMLInputElement) return;
+  if (e.code === 'KeyC') setDressing(!dressing);
+  if (dressing && (e.code === 'Escape' || e.code === 'Enter') && !(e.target instanceof HTMLButtonElement)) setDressing(false);
+});
 
 // 名前：最初に一度だけ聞く。結果の画面から、いつでも変えられる
 let name = loadName() ?? DEFAULT_NAME;
@@ -459,7 +553,7 @@ function restart() {
 document.getElementById('again')!.addEventListener('click', restart);
 window.addEventListener('keydown', (e) => {
   // ゴールの瞬間に押していたスペースで、すぐ始まってしまわないようにする
-  if (shown && !naming && !e.repeat && state.time > shownAt + 1 && (e.code === 'Space' || e.code === 'Enter')) {
+  if (shown && !naming && !dressing && !e.repeat && state.time > shownAt + 1 && (e.code === 'Space' || e.code === 'Enter')) {
     e.preventDefault();
     restart();
   }
@@ -469,11 +563,14 @@ function frame(now: number) {
   requestAnimationFrame(frame);
   const raw = (now - last) / 1000;
   last = now;
+  sound.pause(portrait.matches);
   if (portrait.matches || document.hidden) return controls.reset();
-  // 名前を決めている間は、止めて待つ
-  if (!naming) keepSmooth(raw);
-  draw(naming ? 0 : Math.min(0.05, raw));
-  Object.assign(window, { __awv: { state, score, gate: course.gates[0], ratio, high: HIGH, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } });
+  // 名前や服を選んでいる間は、止めて待つ
+  const waiting = naming || dressing;
+  sound.hush(waiting);
+  if (!waiting) keepSmooth(raw);
+  draw(waiting ? 0 : Math.min(0.05, raw));
+  Object.assign(window, { __awv: { state, score, sound: sound.state, gate: course.gates[0], ratio, high: HIGH, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } });
 }
 
 if (loadName() === null) askName();

@@ -35,7 +35,7 @@ export function createControls(): { read(): Input; reset(): void } {
   };
 
   window.addEventListener('pointerdown', (e) => {
-    if ((e.target as Element).closest?.('.panel')) return;
+    if ((e.target as Element).closest?.('.panel, button')) return;
     const action = (e.target as Element).closest?.('.act')?.id as Action | undefined;
     if (action) {
       held.set(e.pointerId, action);

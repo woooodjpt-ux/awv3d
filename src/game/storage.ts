@@ -1,6 +1,10 @@
-// 自己ベストと名前を、遊んだ機械の中だけに保存する。キーの名前は変えない
+import { readLook, type Look } from './wardrobe.ts';
+
+// 自己ベストと名前、服、音の設定を、遊んだ機械の中だけに保存する。キーの名前は変えない
 const BEST = 'awv3d_best';
 const NAME = 'awv3d_name';
+const LOOK = 'awv3d_look';
+const SOUND = 'awv3d_sound';
 export const DEFAULT_NAME = 'YUUDAI';
 export const NAME_MAX = 10;
 
@@ -33,4 +37,12 @@ export const loadBest = () => {
   const n = Number(get(BEST));
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 };
+export const loadLook = () => readLook(get(LOOK));
+export const saveLook = (look: Look) => set(LOOK, JSON.stringify(look));
+
+export const loadSound = () => {
+  const m = get(SOUND);
+  return m === 'sfx' || m === 'off' ? m : 'all';
+};
+export const saveSound = (mode: string) => set(SOUND, mode);
 export const saveBest = (points: number) => set(BEST, String(points));
