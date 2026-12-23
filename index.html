@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="%BASE_URL%icon-192.png" />
     <title>AWV 3D</title>
     <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #9fc3e8; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
       body { font-family: -apple-system, system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
       #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
       #stick { position: fixed; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 2px solid rgba(255,255,255,.8); background: rgba(20,40,70,.18); pointer-events: none; display: none; }
@@ -77,6 +77,7 @@
       #home > div > div { display: flex; justify-content: center; gap: 12px; }
       #home .sub { padding: 11px 16px; font-size: 14px; white-space: nowrap; background: rgba(12,26,46,.6); }
       #home #full { margin-top: 12px; }
+      #home #tilt { margin: 12px 0 0; padding: 7px 14px; border-radius: 12px; background: rgba(12,26,46,.7); font-size: 14px; }
       [hidden] { display: none !important; }
       #guide { justify-content: center; align-items: center; background: rgba(12,26,46,.6); }
       #how { box-sizing: border-box; max-width: 560px; max-height: 96%; overflow-y: auto; padding: 16px 26px; border-radius: 20px; background: rgba(12,26,46,.88); text-align: center; }
@@ -187,13 +188,14 @@
       <button id="start">滑る</button>
       <div><button id="show-ranking" class="sub">ランキング</button><button id="wear" class="sub">着せ替え</button><button id="home-rename" class="sub">名前を変える</button></div>
       <button id="full" class="sub" hidden>全画面で遊ぶ</button>
+      <p id="tilt" hidden>下が黒いときは、スマホを一度たてにして、横に戻してね</p>
     </div></div>
     <div id="guide" class="panel"><div id="how">
       <h2>全画面で遊ぶには</h2>
       <ol>
         <li>Safari の共有ボタン <svg viewBox="0 0 20 24" width="15" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="四角から矢印が上に出た印"><path d="M6 9H3v13h14V9h-3M10 15V2M6 6l4-4 4 4" /></svg> を押す</li>
         <li>「<b>ホーム画面に追加</b>」を選ぶ（なければ「もっと見る」の中）</li>
-        <li>「<b>追加</b>」を押し、ホーム画面にできた <b>AWV 3D</b> から開く</li>
+        <li>「<b>追加</b>」を押し、ホーム画面の <b>AWV 3D</b> を<b>たて向きで開いてから</b>、横にする</li>
       </ol>
       <p>X などのアプリの中で開いているときは、先に Safari で開いてください。<br />名前と自己ベストは、新しく始まります。</p>
       <button id="guide-close">閉じる</button>

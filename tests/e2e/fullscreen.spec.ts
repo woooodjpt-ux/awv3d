@@ -48,3 +48,19 @@ test('ホーム画面に追加するための情報とアイコンがそろっ�
   const icons = [...m.icons.map((i: { src: string }) => new URL(i.src, url).href), await page.evaluate(() => (document.querySelector('link[rel=apple-touch-icon]') as HTMLLinkElement).href)];
   for (const i of icons) expect((await request.get(i)).headers()['content-type']).toContain('image/png');
 });
+
+test('iPhone の不具合で画面が短いときだけ、直し方を知らせる', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(Screen.prototype, 'width', { get: () => 402, configurable: true });
+    Object.defineProperty(Screen.prototype, 'height', { get: () => 874, configurable: true });
+  });
+  await page.setViewportSize({ width: 874, height: 340 });
+  await open(page, true, false);
+  await expect(page.locator('#tilt')).toBeVisible();
+  await page.setViewportSize({ width: 402, height: 874 }); // たてにして
+  await page.setViewportSize({ width: 874, height: 402 }); // 横に戻す
+  await expect(page.locator('#tilt')).toBeHidden();
+  const box = await page.locator('#view').boundingBox();
+  expect(box).toMatchObject({ width: 874, height: 402 });
+  expect(await page.evaluate(() => { const c = document.getElementById('view') as HTMLCanvasElement; return c.width / c.height; })).toBeCloseTo(874 / 402, 1);
+});

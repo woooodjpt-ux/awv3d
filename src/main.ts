@@ -572,6 +572,17 @@ const showFull = () => {
   fullButton.hidden = !phone || already || !(canFull || 'standalone' in navigator);
 };
 showFull();
+// iPhone の不具合：横向きのままアイコンから開くと、画面の高さが時計の分だけ短くなり、下に何も描けない帯が残る。
+// 一度たてにして戻すと直るので、短いときだけ知らせる（WebKit の報告 336512、313800）
+const showTilt = () => {
+  const long = Math.max(screen.width, screen.height);
+  const short = Math.min(screen.width, screen.height);
+  const app = (navigator as { standalone?: boolean }).standalone === true;
+  $('tilt').hidden = !(app && Math.abs(window.innerWidth - long) < 3 && short - window.innerHeight > 20);
+};
+showTilt();
+window.addEventListener('resize', showTilt);
+window.addEventListener('orientationchange', () => setTimeout(showTilt, 400));
 alone.addEventListener('change', showFull);
 document.addEventListener('fullscreenchange', showFull);
 const goFull = async () => {
