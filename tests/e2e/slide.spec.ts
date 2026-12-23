@@ -27,6 +27,9 @@ test('縦向きでは「横にしてね」と出て止まる', async ({ page }) 
   await page.goto('./');
   await page.locator('#start').click();
   await page.waitForFunction(() => (window as any).__awv.state.d > 3);
+  // 「滑る」で全画面になっている間は、テストから画面の大きさを変えられない
+  await page.waitForFunction(() => document.fullscreenElement);
+  await page.evaluate(() => document.exitFullscreen());
   await page.setViewportSize({ width: 402, height: 874 });
   await expect(page.locator('#rotate')).toBeVisible();
   const before = await page.evaluate(() => (window as any).__awv.state.d);

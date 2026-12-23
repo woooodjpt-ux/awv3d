@@ -109,6 +109,8 @@ const resize = () => {
   camera.updateProjectionMatrix();
 };
 window.addEventListener('resize', resize);
+// 向きを変えた直後は、画面の大きさがまだ古いことがあるので、少し後にも合わせ直す
+window.addEventListener('orientationchange', () => setTimeout(resize, 400));
 resize();
 
 const portrait = window.matchMedia('(orientation: portrait) and (pointer: coarse)');
@@ -474,9 +476,11 @@ function showResult() {
 let dressing = false;
 let home = true; // 滑る前の画面
 let ranking = false;
+let guiding = false; // 全画面のやり方を見せている
 /** いま出すべき画面だけを出す */
 const refresh = () => {
-  $('home').classList.toggle('show', home && !dressing && !naming && !ranking);
+  $('home').classList.toggle('show', home && !dressing && !naming && !ranking && !guiding);
+  $('guide').classList.toggle('show', guiding);
   $('ranking').classList.toggle('show', ranking);
   $('dress').classList.toggle('show', dressing);
   $('naming').classList.toggle('show', naming);
@@ -487,7 +491,7 @@ const refresh = () => {
 };
 let used: KeyboardEvent | null = null;
 const start = () => {
-  if (!home || dressing || naming || ranking) return;
+  if (!home || dressing || naming || ranking || guiding) return;
   home = false;
   sound.setScene('ride');
   camera.fov = 58;
@@ -529,7 +533,7 @@ for (const { slot, label } of SLOTS) {
 }
 const setDressing = (on: boolean) => {
   // 滑っている間は着替えられない
-  if (naming || ranking || on === dressing || (on && !home && !shown)) return;
+  if (naming || ranking || guiding || on === dressing || (on && !home && !shown)) return;
   dressing = on;
   camera.fov = 58;
   controls.reset();
@@ -543,7 +547,8 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.target instanceof HTMLInputElement) return;
   const button = e.target instanceof HTMLButtonElement;
   const go = !button && (e.code === 'Enter' || e.code === 'Space');
-  if (ranking && (e.code === 'Escape' || go)) setRanking(false);
+  if (guiding && (e.code === 'Escape' || go)) setGuide(false);
+  else if (ranking && (e.code === 'Escape' || go)) setRanking(false);
   else if (e.code === 'KeyR') setRanking(!ranking);
   else if (e.code === 'KeyC') setDressing(!dressing);
   else if (dressing && (e.code === 'Escape' || go)) setDressing(false);
@@ -552,6 +557,36 @@ window.addEventListener('keydown', (e) => {
   used = e; // 1回押しただけで、次の画面まで進まないようにする
   e.preventDefault();
 });
+
+// 全画面：できる機種は押すだけ。iPhone の Safari はできないので、ホーム画面に追加するやり方を見せる
+const fullButton = $('full');
+const setGuide = (on: boolean) => {
+  guiding = on;
+  refresh();
+};
+const alone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
+const canFull = document.fullscreenEnabled === true;
+const showFull = () => {
+  const phone = window.matchMedia('(pointer: coarse)').matches;
+  const already = alone.matches || (navigator as { standalone?: boolean }).standalone === true || !!document.fullscreenElement;
+  fullButton.hidden = !phone || already || !(canFull || 'standalone' in navigator);
+};
+showFull();
+alone.addEventListener('change', showFull);
+document.addEventListener('fullscreenchange', showFull);
+const goFull = async () => {
+  if (!canFull || fullButton.hidden) return;
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    await (screen.orientation as { lock?: (o: string) => Promise<void> }).lock?.('landscape');
+  } catch {
+    /* 全画面や向きの固定ができない機種でも、そのまま遊べる */
+  }
+};
+fullButton.addEventListener('click', () => (canFull ? void goFull() : setGuide(true)));
+// Android などは「滑る」を押すと、そのまま全画面になる
+$('start').addEventListener('click', () => void goFull());
+$('guide-close').addEventListener('click', () => setGuide(false));
 
 // ランキング：みんなの名前と、一番いい点
 const note = $('rank-note');
@@ -597,7 +632,7 @@ async function fillRanking() {
   }
 }
 const setRanking = (on: boolean) => {
-  if (on === ranking || (on && (!home || naming || dressing))) return;
+  if (on === ranking || (on && (!home || naming || dressing || guiding))) return;
   ranking = on;
   (document.activeElement as HTMLElement | null)?.blur();
   refresh();
