@@ -116,7 +116,11 @@
       #naming input::placeholder { color: rgba(255,255,255,.6); font-size: 16px; font-weight: 500; }
       #naming button:disabled { opacity: .4; }
       #naming input { width: 210px; padding: 10px 16px; border: 2px solid rgba(255,255,255,.8); border-radius: 14px; background: rgba(12,26,46,.65); color: #fff; font: inherit; font-size: 20px; font-weight: 700; text-align: center; -webkit-user-select: text; user-select: text; }
-      .done .act { display: none; }
+      .done .act, .done #open-menu { display: none; }
+      .paused .act, .paused #tools, .paused #hint, .paused #trick { visibility: hidden; }
+      #pause { justify-content: center; align-items: center; }
+      #choices { display: flex; flex-direction: column; gap: 12px; width: 240px; }
+      #choices button { width: 100%; }
       #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #16243a; color: #f4e6d4; font-size: 18px; letter-spacing: .1em; }
       /* ブラウザの住所バーで上下が狭いとき */
       @media (max-height: 345px) {
@@ -149,6 +153,8 @@
         #parts { font-size: 14px; }
         #parts td { padding-top: 3px; padding-bottom: 3px; }
         #buttons button { padding: 9px 22px; font-size: 15px; }
+        #choices { gap: 9px; }
+        #choices button { padding: 11px 20px; font-size: 16px; }
         #how { padding: 10px 24px; }
         #how ol { font-size: 15px; line-height: 1.75; }
         #how p { margin: 4px 0 8px; font-size: 12px; }
@@ -166,7 +172,13 @@
     <div id="jump" class="act">ジャンプ</div>
     <div id="gates"></div>
     <div id="score"><div id="points">0</div><div id="mult"><span></span><i></i></div></div>
-    <div id="tools"><button id="sound" tabindex="-1"></button></div>
+    <div id="tools"><button id="sound" class="snd" tabindex="-1"></button><button id="open-menu" tabindex="-1">≡ メニュー</button></div>
+    <div id="pause" class="panel"><div id="choices">
+      <button id="resume">続ける</button>
+      <button id="retry" class="sub">最初から</button>
+      <button id="quit" class="sub">ホームに戻る</button>
+      <button id="pause-sound" class="sub snd"></button>
+    </div></div>
     <div id="trick"><b></b><span></span></div>
     <div id="result" class="panel">
       <div id="sheet">

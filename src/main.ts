@@ -77,24 +77,25 @@ const hint = document.getElementById('hint')!;
 // パソコンでは、操作の案内をいつも出しておく。スマホはボタンがあるので、最初に跳んだら消す
 const keyboard = !window.matchMedia('(pointer: coarse)').matches;
 if (keyboard)
-  hint.innerHTML = '<span><kbd>←</kbd> <kbd>→</kbd> 曲がる</span><span><kbd>↑</kbd> 加速</span><span><kbd>↓</kbd> ブレーキ</span><span><kbd>スペース</kbd> ジャンプ（長押しで高く）</span><span>空中やレールで <kbd>D</kbd> 回転</span><span>空中で <kbd>F</kbd> グラブ</span><span><kbd>M</kbd> 音</span>';
+  hint.innerHTML = '<span><kbd>←</kbd> <kbd>→</kbd> 曲がる</span><span><kbd>↑</kbd> 加速</span><span><kbd>↓</kbd> ブレーキ</span><span><kbd>スペース</kbd> ジャンプ（長押しで高く）</span><span>空中やレールで <kbd>D</kbd> 回転</span><span>空中で <kbd>F</kbd> グラブ</span><span><kbd>M</kbd> 音</span><span><kbd>Esc</kbd> メニュー</span>';
 
 // 音：BGMと効果音 → 効果音だけ → 音なし、の順に切り替わる
 const sound = createSound(loadSound());
-const soundEl = document.getElementById('sound')!;
+const soundEls = document.querySelectorAll<HTMLElement>('.snd'); // 滑っている間とメニューの2か所にある
 const MODES: Record<Mode, { label: string; next: Mode }> = {
   all: { label: '♪ 音あり', next: 'sfx' },
   sfx: { label: '♪ 効果音だけ', next: 'off' },
   off: { label: '♪ 音なし', next: 'all' },
 };
-soundEl.textContent = MODES[sound.mode].label;
+const labelSound = () => soundEls.forEach((b) => (b.textContent = MODES[sound.mode].label));
+labelSound();
 const switchSound = () => {
   sound.setMode(MODES[sound.mode].next);
   saveSound(sound.mode);
-  soundEl.textContent = MODES[sound.mode].label;
-  soundEl.blur(); // スペースで跳ぶときに、ボタンが押されないようにする
+  labelSound();
+  soundEls.forEach((b) => b.blur()); // スペースで跳ぶときに、ボタンが押されないようにする
 };
-soundEl.addEventListener('click', switchSound);
+soundEls.forEach((b) => b.addEventListener('click', switchSound));
 window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM' && !e.repeat && !e.metaKey && !e.ctrlKey && !(e.target instanceof HTMLInputElement)) switchSound();
 });
@@ -476,6 +477,7 @@ function showResult() {
 let dressing = false;
 let home = true; // 滑る前の画面
 let ranking = false;
+let paused = false; // 滑っている途中でメニューを開いている
 let guiding = false; // 全画面のやり方を見せている
 /** いま出すべき画面だけを出す */
 const refresh = () => {
@@ -484,6 +486,8 @@ const refresh = () => {
   $('ranking').classList.toggle('show', ranking);
   $('dress').classList.toggle('show', dressing);
   $('naming').classList.toggle('show', naming);
+  $('pause').classList.toggle('show', paused);
+  document.body.classList.toggle('paused', paused);
   document.body.classList.toggle('menu', home || dressing);
   $('rider-name').textContent = $('who').textContent = name;
   const best = loadBest();
@@ -540,6 +544,21 @@ const setDressing = (on: boolean) => {
   (document.activeElement as HTMLElement | null)?.blur();
   refresh();
 };
+// 滑っている途中のメニュー：止めて、続ける・最初から・ホームを選ぶ
+const setPause = (on: boolean) => {
+  if (on === paused || (on && (home || shown || naming || dressing || ranking || guiding))) return;
+  paused = on;
+  controls.reset();
+  (document.activeElement as HTMLElement | null)?.blur();
+  refresh();
+};
+$('open-menu').addEventListener('click', () => setPause(true));
+$('resume').addEventListener('click', () => setPause(false));
+$('retry').addEventListener('click', () => {
+  setPause(false);
+  restart();
+});
+$('quit').addEventListener('click', () => goHome());
 $('wear').addEventListener('click', () => setDressing(true));
 $('rewear').addEventListener('click', () => setDressing(true));
 $('dressed').addEventListener('click', () => setDressing(false));
@@ -549,6 +568,7 @@ window.addEventListener('keydown', (e) => {
   const go = !button && (e.code === 'Enter' || e.code === 'Space');
   if (guiding && (e.code === 'Escape' || go)) setGuide(false);
   else if (ranking && (e.code === 'Escape' || go)) setRanking(false);
+  else if (paused ? e.code === 'Escape' || go : e.code === 'Escape' && !home && !shown && !dressing && !naming) setPause(!paused);
   else if (e.code === 'KeyR') setRanking(!ranking);
   else if (e.code === 'KeyC') setDressing(!dressing);
   else if (dressing && (e.code === 'Escape' || go)) setDressing(false);
@@ -708,13 +728,15 @@ function restart() {
   resize();
 }
 document.getElementById('again')!.addEventListener('click', restart);
-$('to-home').addEventListener('click', () => {
+function goHome() {
+  setPause(false);
   restart();
   home = true;
   sound.setScene('home');
   camera.fov = 58;
   refresh();
-});
+}
+$('to-home').addEventListener('click', goHome);
 window.addEventListener('keydown', (e) => {
   // ゴールの瞬間に押していたスペースで、すぐ始まってしまわないようにする
   if (shown && e !== used && !naming && !dressing && !e.repeat && state.time > shownAt + 1 && (e.code === 'Space' || e.code === 'Enter')) {
@@ -729,8 +751,8 @@ function frame(now: number) {
   last = now;
   sound.pause(portrait.matches);
   if (portrait.matches || document.hidden) return controls.reset();
-  // 名前や服を選んでいる間は、止めて待つ
-  const waiting = home || naming || dressing;
+  // メニューや、名前や服を選んでいる間は、止めて待つ
+  const waiting = home || naming || dressing || paused;
   sound.hush(waiting);
   if (!waiting) keepSmooth(raw);
   draw(waiting ? 0 : Math.min(0.05, raw));
