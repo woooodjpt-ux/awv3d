@@ -202,6 +202,7 @@ function draw(dt: number) {
   rider.setPose({
     steer: steer * facing, bank: bank * facing - brake * 0.3 + state.spinV * 0.03 * airy, tuck, brake, bob: bob * (1 - airy),
     crouch, air: airy, grab, fall, flail, rise, back, time: state.time,
+    spin: state.air ? THREE.MathUtils.clamp(state.spinV / CONFIG.spinRate, -1, 1) : 0,
   });
   const fwd = new THREE.Vector3(Math.sin(state.heading), 0, -Math.cos(state.heading));
   const side = new THREE.Vector3(-fwd.z, 0, fwd.x);

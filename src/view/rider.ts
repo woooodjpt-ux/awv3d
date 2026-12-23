@@ -1,114 +1,8 @@
 import * as THREE from 'three';
 import { NOISE_GLSL } from './atmosphere.ts';
 import { Q } from './quality.ts';
+import { blend, FOOT_Z, KEYS, lookOf, solve, V, type Pose } from './pose.ts';
 import { ball, box, cone, join, noise3, sculpt, smax, smin, type Shape } from './sculpt.ts';
-
-export interface Pose {
-  steer: number; // -1（左）〜 1（右）
-  bank: number; // 体を倒す角度（ラジアン、正が右）
-  tuck: number; // 前かがみ 0〜1
-  brake: number; // ブレーキ 0〜1
-  bob: number; // 雪面の揺れをひざで吸う量
-  crouch: number; // ジャンプのためと、着地の沈み込み 0〜1
-  air: number; // 空中 0〜1
-  grab: number; // 板をつかむ 0〜1
-  fall: number; // 雪の上に倒れて滑る 0〜1
-  flail: number; // 転がりながら手足が投げ出される 0〜1
-  rise: number; // 手をついて起き上がる 0〜1
-  back: number; // 後ろ向きに滑る 0〜1
-  time: number;
-}
-
-type V = THREE.Vector3;
-const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-
-// 板は進む向き（-z）に長い。体の正面は +x、前の手足は -z 側
-interface Key { pelvis: V; neck: V; front: V; back: V; yaw: number }
-const KEYS: Record<'ride' | 'toe' | 'heel' | 'tuck' | 'brake' | 'crouch' | 'air' | 'grab' | 'fall' | 'flail' | 'rise', Key> = {
-  ride: { pelvis: V(-0.15, 0.66, 0.04), neck: V(0.09, 1.1, -0.05), front: V(0.3, 0.86, -0.5), back: V(0.12, 0.92, 0.5), yaw: 0.45 },
-  toe: { pelvis: V(-0.02, 0.6, 0.03), neck: V(0.17, 1.04, -0.05), front: V(0.52, 0.72, -0.4), back: V(0.3, 0.98, 0.5), yaw: 0.35 },
-  heel: { pelvis: V(-0.3, 0.5, 0.03), neck: V(0.05, 0.92, -0.06), front: V(0.33, 0.95, -0.48), back: V(-0.12, 0.92, 0.5), yaw: 0.6 },
-  tuck: { pelvis: V(-0.22, 0.48, 0.07), neck: V(0.12, 0.83, -0.16), front: V(0.36, 0.56, -0.36), back: V(0.22, 0.52, 0.2), yaw: 0.7 },
-  brake: { pelvis: V(-0.34, 0.5, 0.0), neck: V(0.02, 0.94, 0.0), front: V(0.3, 1.0, -0.5), back: V(0.25, 1.02, 0.52), yaw: 0.15 },
-  crouch: { pelvis: V(-0.27, 0.42, 0.02), neck: V(0.12, 0.8, -0.05), front: V(0.34, 0.5, -0.42), back: V(-0.22, 0.6, 0.5), yaw: 0.45 },
-  air: { pelvis: V(-0.17, 0.55, 0.02), neck: V(0.08, 0.98, -0.03), front: V(0.28, 1.0, -0.6), back: V(0.12, 0.98, 0.6), yaw: 0.35 },
-  // 後ろの手で、両足の間のつま先側をつかむ
-  grab: { pelvis: V(-0.24, 0.38, 0.03), neck: V(0.1, 0.68, 0.0), front: V(-0.02, 1.0, -0.62), back: V(0.19, 0.15, 0.06), yaw: 0.25 },
-  flail: { pelvis: V(-0.12, 0.5, 0.06), neck: V(0.16, 0.86, -0.12), front: V(0.5, 1.05, -0.5), back: V(-0.3, 1.1, 0.5), yaw: 0.2 },
-  // 後ろの手を雪について、体を押し上げる
-  rise: { pelvis: V(-0.42, 0.3, 0.04), neck: V(-0.2, 0.7, 0.1), front: V(0.28, 0.5, -0.4), back: V(-0.55, 0.1, 0.42), yaw: 0.2 },
-  fall: { pelvis: V(-0.5, 0.17, 0.02), neck: V(-0.82, 0.5, 0.04), front: V(-0.6, 0.72, -0.62), back: V(-0.95, 0.12, 0.6), yaw: 0.1 },
-};
-
-/** 2本の骨（ももとすね、上腕と前腕）の曲がる場所を求める */
-function bend(a: V, end: V, l1: number, l2: number, pole: V): V {
-  const dir = end.clone().sub(a);
-  const len = Math.min(dir.length(), (l1 + l2) * 0.995);
-  dir.normalize();
-  end.copy(a).addScaledVector(dir, len);
-  const along = (l1 * l1 - l2 * l2 + len * len) / (2 * len);
-  const out = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize();
-  return a.clone().addScaledVector(dir, along).addScaledVector(out, Math.sqrt(Math.max(0, l1 * l1 - along * along)));
-}
-
-function frame(a: V, b: V, pole: V): THREE.Matrix4 {
-  const y = b.clone().sub(a).normalize();
-  const x = pole.clone().addScaledVector(y, -pole.dot(y)).normalize();
-  return new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y)).setPosition(a);
-}
-
-const FOOT_Z = 0.265;
-
-function solve(k: Key, look: number) {
-  const face = V(Math.cos(k.yaw), 0, -Math.sin(k.yaw));
-  const hipFace = V(Math.cos(k.yaw * 0.35), 0, -Math.sin(k.yaw * 0.35));
-  const mid = k.pelvis.clone().lerp(k.neck, 0.45).addScaledVector(face, -0.05);
-  const up = k.neck.clone().sub(mid).normalize();
-  const lat = face.clone().cross(up).normalize();
-  const hipLat = hipFace.clone().cross(V(0, 1, 0)).normalize();
-  const side = (s: number) => {
-    const hip = k.pelvis.clone().addScaledVector(hipLat, s * 0.095);
-    const ankle = V(-0.03, 0.17, s * FOOT_Z);
-    const knee = bend(hip, ankle, 0.42, 0.42, V(1, 0.15, s * 0.5));
-    const shoulder = k.neck.clone().addScaledVector(up, -0.075).addScaledVector(lat, s * 0.185);
-    const wrist = (s < 0 ? k.front : k.back).clone();
-    const elbow = bend(shoulder, wrist, 0.29, 0.26, V(-0.5, -0.7, s * 0.6));
-    const fore = wrist.clone().sub(elbow).normalize();
-    return { hip, knee, ankle, shoulder, elbow, wrist, tip: wrist.clone().addScaledVector(fore, 0.12) };
-  };
-  const head = k.neck.clone().addScaledVector(up.clone().lerp(V(0, 1, 0), 0.6).normalize(), 0.2).add(V(0.02, 0, -0.03));
-  const gaze = V(Math.cos(look), -0.12, -Math.sin(look));
-  const f = side(-1);
-  const b = side(1);
-  const armPole = (s: typeof f) => s.elbow.clone().sub(s.shoulder.clone().lerp(s.wrist, 0.5));
-  const legPole = (s: typeof f) => s.knee.clone().sub(s.hip.clone().lerp(s.ankle, 0.5));
-  return {
-    k, mid, face, lat, head, f, b,
-    frames: [
-      frame(k.pelvis, mid, hipFace), // 0 腰
-      frame(mid, k.neck, face), // 1 胸
-      frame(f.shoulder, f.elbow, armPole(f)), // 2
-      frame(f.elbow, f.wrist, armPole(f)), // 3
-      frame(b.shoulder, b.elbow, armPole(b)), // 4
-      frame(b.elbow, b.wrist, armPole(b)), // 5
-      frame(f.hip, f.knee, legPole(f)), // 6
-      frame(f.knee, f.ankle, legPole(f)), // 7
-      frame(b.hip, b.knee, legPole(b)), // 8
-      frame(b.knee, b.ankle, legPole(b)), // 9
-    ],
-    headFrame: frame(head.clone().addScaledVector(V(0, 1, 0), -0.01), head.clone().add(V(0.02, 1, -0.03)), gaze),
-    handF: frame(f.wrist, f.tip, V(0.2, -1, 0)),
-    handB: frame(b.wrist, b.tip, V(0.2, -1, 0)),
-  };
-}
-
-const mixKey = (a: Key, b: Key, t: number): Key => ({
-  pelvis: a.pelvis.clone().lerp(b.pelvis, t),
-  neck: a.neck.clone().lerp(b.neck, t),
-  front: a.front.clone().lerp(b.front, t),
-  back: a.back.clone().lerp(b.back, t),
-  yaw: a.yaw + (b.yaw - a.yaw) * t,
-});
 
 /** 布や革の質感。color には rest（体に貼りついた座標）から色を決める式を書く */
 function cloth(color: string, roughness: number, fold: number, weave = 0.25): THREE.MeshStandardMaterial {
@@ -186,6 +80,8 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
   const torso = join(
     0.09,
     cone(k.pelvis.clone().add(V(0, -0.05, 0)), mid, 0.158, 0.15),
+    // すそは、腰まわりでズボンの外にかぶさる
+    cone(f.hip.clone().add(V(-0.012, 0.0, 0)), b.hip.clone().add(V(-0.012, 0.0, 0)), 0.16, 0.16),
     cone(mid, along(mid, k.neck, 0.62), 0.152, 0.14),
     cone(along(mid, k.neck, 0.55).addScaledVector(lat, -0.09), along(mid, k.neck, 0.55).addScaledVector(lat, 0.09), 0.13, 0.13),
     cone(along(f.shoulder, b.shoulder, 0.08), along(f.shoulder, b.shoulder, 0.92), 0.088, 0.088),
@@ -203,15 +99,15 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
     if (d > 0.05) return d;
     d += jf(x, y, z);
     // 裾をすぱっと切る
-    return smax(d, k.pelvis.y - 0.115 + (x - k.pelvis.x) * -0.12 - y, 0.02);
+    return smax(d, k.pelvis.y - 0.1 + (x - k.pelvis.x) * 0.3 - y, 0.02);
   };
 
   // ── パンツ
   const leg = (s: typeof f) =>
-    join(0.06, cone(s.hip, s.knee, 0.118, 0.09), cone(s.knee, along(s.knee, s.ankle, 0.55), 0.09, 0.09), cone(along(s.knee, s.ankle, 0.5), s.ankle.clone().add(V(-0.005, 0.03, 0)), 0.09, 0.104));
+    join(0.06, cone(s.hip, s.knee, 0.108, 0.09), cone(s.knee, along(s.knee, s.ankle, 0.55), 0.09, 0.09), cone(along(s.knee, s.ankle, 0.5), s.ankle.clone().add(V(-0.005, 0.03, 0)), 0.09, 0.104));
   const lf = leg(f);
   const lb = leg(b);
-  const seat = join(0.08, ball(k.pelvis.clone().add(V(-0.02, -0.02, 0)), 0.15, 0.15, 0.17), cone(f.hip, b.hip, 0.125, 0.125));
+  const seat = join(0.08, ball(k.pelvis.clone().add(V(-0.015, -0.03, 0)), 0.135, 0.14, 0.155), cone(f.hip, b.hip, 0.112, 0.112));
   const pf = folds(0.03, 11, 5);
   const pants: Shape = (x, y, z) => {
     let d = smin(seat(x, y, z), lf(x, y, z), 0.05);
@@ -263,7 +159,7 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
 
   const yoke = (k.neck.y - 0.12).toFixed(3);
   skin(
-    jacket, [0, 1, 2, 3, 4, 5], [0.07, 0.07, 0, 0, 0, 0],
+    jacket, [0, 1, 2, 3, 4, 5, 6, 8], [0.07, 0.07, 0, 0, 0, 0, 0.03, 0.03],
     cloth(
       `vec3 jc = vec3(.62,.115,.035);
        float yk = smoothstep(-.004, .004, rest.y - ${yoke} - rest.x*.35);
@@ -346,7 +242,7 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
   solid(hb, glove(-1), V(-0.08, -0.12, -0.1), V(0.09, 0.17, 0.09), fine * 0.7, gm);
 
   // ── ブーツとビンディング（板に固定）
-  const bootShape = join(0.035, cone(V(-0.085, 0.075, 0), V(0.1, 0.07, 0), 0.053, 0.05), cone(V(-0.05, 0.09, 0), V(-0.035, 0.28, 0), 0.062, 0.072), ball(V(0.13, 0.062, 0), 0.05, 0.04, 0.05));
+  const bootShape = join(0.035, cone(V(-0.085, 0.075, 0), V(0.1, 0.07, 0), 0.053, 0.05), cone(V(-0.05, 0.09, 0), V(-0.04, 0.21, 0), 0.062, 0.066), ball(V(0.13, 0.062, 0), 0.05, 0.04, 0.05));
   const bootMat = cloth('diffuseColor.rgb = mix(vec3(.16,.13,.10), vec3(.02), step(rest.y, .042));', 0.65, 0.4);
   const bindMat = plain(0x1b1d21, 0.42, 0.15);
   for (const s of [-1, 1]) {
@@ -368,52 +264,63 @@ export function createRider(): { object: THREE.Group; setPose(p: Pose): void } {
   // ── 板
   roll.add(...createBoard());
 
-  /** 後ろ向きに滑るときは、前後の役割を入れかえる */
-  const flipped = (k: Key): Key => {
-    const z = (v: V) => V(v.x, v.y, -v.z);
-    return { pelvis: z(k.pelvis), neck: z(k.neck), front: z(k.back), back: z(k.front), yaw: -k.yaw };
+  // 腕の向き。胸→上腕→前腕の順に、余分なひねりを加えずに曲げる（ひねると袖がしぼられてつぶれる）
+  const turnOf = (m: THREE.Matrix4) => new THREE.Quaternion().setFromRotationMatrix(m);
+  const restTurn = rest.frames.map(turnOf);
+  const restDir = (s: typeof f) => [s.elbow.clone().sub(s.shoulder).normalize(), s.wrist.clone().sub(s.elbow).normalize()] as const;
+  const dirs = { f: restDir(f), b: restDir(b) };
+  const swing = (parent: THREE.Quaternion, from: V, to: V) =>
+    new THREE.Quaternion().setFromUnitVectors(from.clone().applyQuaternion(parent), to.clone().normalize()).multiply(parent);
+  const ONE = V(1, 1, 1);
+  const setArms = (p: typeof rest) => {
+    const chest = turnOf(p.frames[1]!).multiply(restTurn[1]!.clone().invert());
+    for (const [n, bone] of [['f', 2], ['b', 4]] as const) {
+      const s = p[n];
+      const upper = swing(chest, dirs[n][0], s.elbow.clone().sub(s.shoulder));
+      const fore = swing(upper, dirs[n][1], s.wrist.clone().sub(s.elbow));
+      bones[bone]!.matrixWorld.compose(s.shoulder, upper.multiply(restTurn[bone]!), ONE);
+      bones[bone + 1]!.matrixWorld.compose(s.elbow, fore.multiply(restTurn[bone + 1]!), ONE);
+    }
   };
 
-  const setPose = ({ steer, bank, tuck, brake, bob, crouch, air, grab, fall, flail, rise, back: rev, time }: Pose) => {
-    const s = Math.abs(steer);
-    let key = mixKey(KEYS.ride, steer > 0 ? KEYS.toe : KEYS.heel, s);
-    key = mixKey(key, KEYS.tuck, tuck * (1 - s * 0.45));
-    key = mixKey(key, KEYS.brake, brake);
-    if (rev > 0) key = mixKey(key, flipped(key), rev);
-    key = mixKey(key, KEYS.air, air);
-    key = mixKey(key, KEYS.crouch, crouch);
-    key = mixKey(key, KEYS.grab, grab);
-    key = mixKey(key, KEYS.fall, fall);
-    if (flail > 0) {
-      const wild = KEYS.flail;
-      const swing = (f: number, p: number, a: number) => Math.sin(time * f + p) * a;
-      key = mixKey(key, {
-        pelvis: wild.pelvis.clone().add(V(swing(9, 0, 0.05), swing(11, 1, 0.06), swing(8, 2, 0.07))),
-        neck: wild.neck.clone().add(V(swing(10, 2, 0.12), swing(9, 0, 0.05), swing(12, 1, 0.12))),
-        front: wild.front.clone().add(V(swing(13, 0, 0.3), swing(11, 2, 0.28), swing(9, 1, 0.2))),
-        back: wild.back.clone().add(V(swing(12, 3, 0.32), swing(14, 1, 0.26), swing(10, 0, 0.2))),
-        yaw: wild.yaw + swing(8, 1, 0.4),
-      }, flail);
+  // 手と肩は、ばねのように少し遅れてついてくる
+  const lag = { front: 210, back: 170, neck: 420 };
+  const soft = Object.fromEntries(Object.keys(lag).map((n) => [n, { at: V(0, 0, 0), v: V(0, 0, 0) }])) as Record<keyof typeof lag, { at: V; v: V }>;
+  let before = -1;
+  let look = 0;
+  const setPose = (pose: Pose) => {
+    const key = blend(pose);
+    const gap = pose.time - before;
+    before = pose.time;
+    const fresh = gap < 0 || gap > 0.25;
+    for (const n of Object.keys(lag) as (keyof typeof lag)[]) {
+      const { at, v } = soft[n];
+      if (fresh) {
+        at.copy(key[n]);
+        v.set(0, 0, 0);
+      }
+      // コマ数が変わっても同じ動きになるように、細かく刻む
+      const steps = Math.ceil(gap / 0.006);
+      for (let i = 0; i < steps && !fresh; i++) {
+        const h = gap / steps;
+        v.addScaledVector(key[n].clone().sub(at), lag[n] * h).multiplyScalar(Math.exp(-1.25 * Math.sqrt(lag[n]) * h));
+        at.addScaledVector(v, h);
+      }
+      key[n].lerp(at, n === 'back' ? 1 - pose.grab * 0.85 : 1);
     }
-    key = mixKey(key, KEYS.rise, rise);
-    // 呼吸と、雪面の細かい揺れ
-    const sway = Math.sin(time * 2.1) * 0.012;
-    key.pelvis.y += bob;
-    key.neck.y += bob * 0.7;
-    key.neck.z += sway;
-    key.front.add(V(Math.sin(time * 3.3) * 0.02, bob * 0.4 + Math.sin(time * 4.7) * 0.018, 0));
-    key.back.add(V(Math.sin(time * 2.9 + 1) * 0.02, bob * 0.3 + Math.sin(time * 4.1 + 2) * 0.022, 0));
-    const p = solve(key, (1.25 + steer * -0.25 + brake * 0.25) * (1 - rev * 2) * (1 - fall * 0.7));
+    look = fresh ? lookOf(pose) : look + (lookOf(pose) - look) * (1 - Math.exp(-9 * gap));
+    const p = solve(key, look);
     p.frames.forEach((m, i) => bones[i]!.matrixWorld.copy(m));
+    setArms(p);
     skeleton.update();
     back.matrix.copy(p.frames[1]!);
     head.matrix.copy(p.headFrame);
     hf.matrix.copy(p.handF);
     hb.matrix.copy(p.handB);
-    roll.rotation.z = -bank;
-    roll.position.y = Math.abs(Math.sin(bank)) * 0.115;
+    roll.rotation.z = -pose.bank;
+    roll.position.y = Math.abs(Math.sin(pose.bank)) * 0.115;
   };
-  setPose({ steer: 0, bank: 0, tuck: 0, brake: 0, bob: 0, crouch: 0, air: 0, grab: 0, fall: 0, flail: 0, rise: 0, back: 0, time: 0 });
+  setPose({ steer: 0, bank: 0, tuck: 0, brake: 0, bob: 0, crouch: 0, air: 0, grab: 0, fall: 0, flail: 0, rise: 0, back: 0, spin: 0, time: 0 });
   return { object, setPose };
 }
 
