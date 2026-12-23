@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 
-const ready = (page: any) => page.waitForFunction(() => (window as any).__awv?.state.time > 0.5, null, { timeout: 30_000 });
+const ready = async (page: any) => {
+  await page.locator('#start').click();
+  await page.waitForFunction(() => (window as any).__awv?.state.time > 0.5, null, { timeout: 30_000 });
+};
 
 test('ゴールすると時間が出て、もう一度滑れる', async ({ page }) => {
   const errors: string[] = [];

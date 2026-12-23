@@ -62,6 +62,14 @@
       #parts td:first-child { padding-left: 0; }
       #parts td:last-child { text-align: right; font-weight: 800; }
       #buttons { display: flex; gap: 14px; }
+      #home { background: none; justify-content: flex-end; align-items: center; }
+      #home > div { width: min(50%, 430px); margin-right: max(16px, env(safe-area-inset-right)); text-align: center; }
+      #home h1 { margin: 0 0 6px; font-size: 58px; font-weight: 900; font-style: italic; letter-spacing: .04em; line-height: 1; }
+      #home p { margin: 0 0 4px; font-size: 18px; font-weight: 700; }
+      #home-best { color: #ffd75e; min-height: 1.4em; }
+      #home #start { margin: 12px 0 16px; padding: 16px 64px; font-size: 24px; border-radius: 40px; }
+      #home > div > div { display: flex; justify-content: center; gap: 12px; }
+      #home .sub { padding: 11px 20px; font-size: 15px; background: rgba(12,26,46,.6); }
       #dress { background: none; justify-content: flex-end; align-items: center; }
       #closet { box-sizing: border-box; width: min(50%, 430px); margin-right: max(16px, env(safe-area-inset-right)); padding: 14px 18px; border-radius: 20px; background: rgba(12,26,46,.62); text-align: center; }
       .rack { display: grid; grid-template-columns: auto auto; justify-content: space-between; margin-bottom: 9px; font-size: 13px; font-weight: 700; }
@@ -70,7 +78,7 @@
       .rack div { grid-column: 1 / 3; display: flex; gap: 8px; margin-top: 4px; }
       #closet .rack button { width: 38px; height: 38px; padding: 0; border: 2px solid rgba(255,255,255,.35); border-radius: 50%; }
       #closet .rack button.on { border-color: #fff; box-shadow: 0 0 0 3px #ffd75e; }
-      .dressing #hint, .dressing #hud, .dressing #score, .dressing #tools, .dressing .act, .dressing #gates, .dressing #trick, .dressing #result { visibility: hidden; }
+      .menu #hint, .menu #hud, .menu #score, .menu #tools, .menu .act, .menu #gates, .menu #trick, .menu #result { visibility: hidden; }
       /* スマホのキーボードに隠れないように、上に寄せる */
       #naming { z-index: 2; justify-content: center; align-items: flex-start; padding-top: max(26px, env(safe-area-inset-top)); }
       #naming form { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; max-width: 460px; }
@@ -90,7 +98,7 @@
     <div id="jump" class="act">ジャンプ</div>
     <div id="gates"></div>
     <div id="score"><div id="points">0</div><div id="mult"><span></span><i></i></div></div>
-    <div id="tools"><button id="wear" tabindex="-1">着せ替え</button><button id="sound" tabindex="-1"></button></div>
+    <div id="tools"><button id="sound" tabindex="-1"></button></div>
     <div id="trick"><b></b><span></span></div>
     <div id="result" class="panel">
       <div id="sheet">
@@ -105,7 +113,14 @@
       </div>
       <div id="buttons"><button id="rename" class="sub">名前を変える</button><button id="rewear" class="sub">着せ替え</button><button id="again">もう一度滑る</button></div>
     </div>
-    <div id="dress" class="panel"><div id="closet"><div id="racks"></div><button id="dressed">これで滑る</button></div></div>
+    <div id="home" class="panel"><div>
+      <h1>AWV 3D</h1>
+      <p id="rider-name"></p>
+      <p id="home-best"></p>
+      <button id="start">滑る</button>
+      <div><button id="wear" class="sub">着せ替え</button><button id="home-rename" class="sub">名前を変える</button></div>
+    </div></div>
+    <div id="dress" class="panel"><div id="closet"><div id="racks"></div><button id="dressed">決定</button></div></div>
     <div id="naming" class="panel"><form><label for="name">名前を決めよう</label><input id="name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" /><button>決定</button></form></div>
     <div id="loading">雪山を準備中…</div>
     <div id="rotate">📱↻<br />スマホを横にしてね</div>

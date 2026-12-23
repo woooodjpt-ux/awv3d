@@ -1,11 +1,14 @@
 import { CONFIG } from './config.ts';
-import { kickerAt } from './course.ts';
+import { kickerAt, type Rail } from './course.ts';
 import { valueNoise } from './noise.ts';
 
 const ridge = (x: number, y: number, seed: number) => 1 - Math.abs(valueNoise(x, y, seed) * 2 - 1);
 
 /** 滑る面の高さ（ジャンプ台を含む） */
 export const heightAt = (x: number, d: number): number => baseAt(x, d) + kickerAt(x, d);
+
+/** レールの上の高さ。雪面の細かいでこぼこはならす */
+export const railTop = (r: Rail, d: number): number => (baseAt(r.x, d - 4) + baseAt(r.x, d) + baseAt(r.x, d + 4)) / 3 + CONFIG.railHeight;
 
 /** ジャンプ台を除いた雪面の高さ。x は左右、d はスタートから下った距離。右は山の斜面、左は谷に落ちていく */
 export function baseAt(x: number, d: number): number {

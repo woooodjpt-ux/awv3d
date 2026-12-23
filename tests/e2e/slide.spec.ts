@@ -5,6 +5,7 @@ test('横向きで滑り、左側のスティックで曲がる', async ({ page 
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.goto('./');
+  await page.locator('#start').click();
   // 最初の1回は描画の準備に時間がかかるので、時計ではなくゲーム内の時間を待つ
   await page.waitForFunction(() => (window as any).__awv?.state.time > 3, null, { timeout: 30_000 });
   await page.screenshot({ path: 'test-results/start.png' });
@@ -23,9 +24,12 @@ test('横向きで滑り、左側のスティックで曲がる', async ({ page 
 });
 
 test('縦向きでは「横にしてね」と出て止まる', async ({ page }) => {
-  await page.setViewportSize({ width: 402, height: 874 });
   await page.goto('./');
+  await page.locator('#start').click();
+  await page.waitForFunction(() => (window as any).__awv.state.d > 3);
+  await page.setViewportSize({ width: 402, height: 874 });
   await expect(page.locator('#rotate')).toBeVisible();
+  const before = await page.evaluate(() => (window as any).__awv.state.d);
   await page.waitForTimeout(500);
-  expect(await page.evaluate(() => (window as any).__awv?.state.d ?? 0)).toBe(0);
+  expect(await page.evaluate(() => (window as any).__awv.state.d)).toBe(before);
 });

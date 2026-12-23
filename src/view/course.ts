@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../game/config.ts';
 import { course } from '../game/course.ts';
-import { baseAt, heightAt } from '../game/terrain.ts';
+import { baseAt, heightAt, railTop } from '../game/terrain.ts';
 import { HIGH } from './quality.ts';
 
 export interface Kinds { geos: THREE.BufferGeometry[]; mat: THREE.Material }
@@ -128,6 +128,47 @@ export function createKickers(scene: THREE.Scene, snow: THREE.MeshStandardMateri
     const flags = new THREE.Mesh(mergeGeometries(parts), cloth);
     flags.castShadow = flags.receiveShadow = true;
     scene.add(flags);
+  }
+}
+
+/** レール：雪に立てた鉄の手すり。入り口は低く曲げ、オレンジの旗で目立たせる */
+export function createRails(scene: THREE.Scene): void {
+  const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.55 });
+  const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide });
+  const top = new THREE.Color(0.95, 0.3, 0.04);
+  const post = new THREE.Color(0.1, 0.12, 0.15);
+  const R = 0.055;
+  for (const r of course.rails) {
+    const L = CONFIG.railLength;
+    const line: THREE.Vector3[] = [];
+    for (let k = 0; k <= L; k += 1) line.push(new THREE.Vector3(r.x, railTop(r, r.d + k) - R, -(r.d + k)));
+    // 両はしは雪の中へ曲げる
+    const start = line[0]!;
+    const end = line[line.length - 1]!;
+    line.unshift(new THREE.Vector3(r.x, baseAt(r.x, r.d - 1.1) - 0.15, start.z + 1.1), new THREE.Vector3(r.x, start.y - 0.12, start.z + 0.4));
+    line.push(new THREE.Vector3(r.x, end.y - 0.16, end.z - 0.4), new THREE.Vector3(r.x, baseAt(r.x, r.d + L + 0.9) - 0.15, end.z - 0.9));
+    const parts = [paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line), 110, R, 10), top)];
+    for (let k = 1; k < L; k += 5) {
+      const y = railTop(r, r.d + k) - R;
+      const low = baseAt(r.x, r.d + k) - 0.3;
+      parts.push(at(paint(new THREE.CylinderGeometry(0.035, 0.035, y - low, 8), post), r.x, (y + low) / 2, -(r.d + k)));
+    }
+    const flags: THREE.BufferGeometry[] = [];
+    for (const s of [-1, 1]) {
+      const x = r.x + s * 2.3;
+      const d = r.d - 0.5;
+      const y = baseAt(x, d);
+      parts.push(at(paint(new THREE.CylinderGeometry(0.035, 0.045, 4.4, 8), post), x, y + 2.1, -d));
+      const flag = new THREE.PlaneGeometry(0.95, 1.9, 8, 1);
+      const p = flag.attributes.position!;
+      for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin((p.getX(i) + 0.47) * 6) * 0.05);
+      flag.computeVertexNormals();
+      flags.push(at(paint(flag, top), x + s * 0.5, y + 3.25, -d));
+    }
+    for (const mesh of [new THREE.Mesh(mergeGeometries(parts), steel), new THREE.Mesh(mergeGeometries(flags), cloth)]) {
+      mesh.castShadow = mesh.receiveShadow = true;
+      scene.add(mesh);
+    }
   }
 }
 

@@ -5,11 +5,11 @@ import { createScore, total, track } from './game/scoring.ts';
 import { createState, step } from './game/sim.ts';
 import { cleanName, DEFAULT_NAME, loadBest, loadLook, loadName, loadSound, saveBest, saveLook, saveName, saveSound } from './game/storage.ts';
 import { pick, SLOTS, WARDROBE } from './game/wardrobe.ts';
-import { baseAt, heightAt } from './game/terrain.ts';
+import { baseAt, heightAt, railTop } from './game/terrain.ts';
 import { createControls } from './input/controls.ts';
 import { createCloudSea, createSky, installHaze, SUN } from './view/atmosphere.ts';
 import { course } from './game/course.ts';
-import { createGates, createGoal, createKickers, createObstacles } from './view/course.ts';
+import { createGates, createGoal, createKickers, createObstacles, createRails } from './view/course.ts';
 import { createPost } from './view/post.ts';
 import { HIGH, Q } from './view/quality.ts';
 import { createRider } from './view/rider.ts';
@@ -53,6 +53,7 @@ const trees = createTrees(renderer, scene);
 const rocks = createRocks(scene);
 createKickers(scene, createSnowMaterial(nor, rough, true));
 createGoal(scene);
+createRails(scene);
 const gates = createGates(scene);
 const obstacles = createObstacles(scene, trees, rocks);
 const mountains = createMountains(scene, CLOUDS);
@@ -75,7 +76,7 @@ const hint = document.getElementById('hint')!;
 // パソコンでは、操作の案内をいつも出しておく。スマホはボタンがあるので、最初に跳んだら消す
 const keyboard = !window.matchMedia('(pointer: coarse)').matches;
 if (keyboard)
-  hint.innerHTML = '<span><kbd>←</kbd> <kbd>→</kbd> 曲がる</span><span><kbd>↑</kbd> 加速</span><span><kbd>↓</kbd> ブレーキ</span><span><kbd>スペース</kbd> ジャンプ（長押しで高く）</span><span>空中で <kbd>D</kbd> 回転</span><span>空中で <kbd>F</kbd> グラブ</span><span><kbd>M</kbd> 音</span><span><kbd>C</kbd> 着せ替え</span>';
+  hint.innerHTML = '<span><kbd>←</kbd> <kbd>→</kbd> 曲がる</span><span><kbd>↑</kbd> 加速</span><span><kbd>↓</kbd> ブレーキ</span><span><kbd>スペース</kbd> ジャンプ（長押しで高く）</span><span>空中やレールで <kbd>D</kbd> 回転</span><span>空中で <kbd>F</kbd> グラブ</span><span><kbd>M</kbd> 音</span>';
 
 // 音：BGMと効果音 → 効果音だけ → 音なし、の順に切り替わる
 const sound = createSound(loadSound());
@@ -176,7 +177,8 @@ function draw(dt: number) {
 
   const ease = (rate: number) => 1 - Math.exp(-rate * dt);
   const down = state.crash > 0;
-  const riding = !state.air && !down;
+  const rail = state.rail >= 0 ? course.rails[state.rail]! : null;
+  const riding = !state.air && !down && !rail;
   steer += ((riding ? input.steer : 0) - steer) * ease(6);
   tuck += ((riding ? Math.max(0, input.lean) : 0) - tuck) * ease(5);
   brake += ((riding ? Math.max(0, -input.lean) : 0) - brake) * ease(7);
@@ -189,8 +191,8 @@ function draw(dt: number) {
   wasDown = down;
   if (landed) squash = Math.min(1, 0.3 + state.impact * 0.12);
   squash *= 1 - ease(5);
-  crouch += (Math.max(state.charge * 0.95, squash) - crouch) * ease(landed ? 60 : 16);
-  airy += (Number(state.air) - airy) * ease(9);
+  crouch += (Math.max(state.charge * 0.95, squash, rail ? 0.35 : 0) - crouch) * ease(landed ? 60 : 16);
+  airy += ((rail ? 0.4 : Number(state.air)) - airy) * ease(9);
   grab += (Number(state.grab) - grab) * ease(13);
   // 転倒：板が引っかかって前へ投げ出され、転がり、滑って、手をついて起き上がる
   const since = CONFIG.crashTime - state.crash;
@@ -202,17 +204,19 @@ function draw(dt: number) {
   rise += (Number(rising && state.crash > 0.22) - rise) * ease(11);
   const spin = state.spin + state.spinV * acc;
   const facing = Math.cos(spin); // 1 は前向き、-1 は後ろ向き
-  if (riding) back += (Number(facing < 0) - back) * ease(7);
+  if (riding || rail) back += (Number(facing < 0) - back) * ease(7);
   else if (down) back *= 1 - ease(7);
 
   const at = ground(ax, ad);
   const floor = at.y;
   if (state.air) at.y = Math.max(floor, state.y + state.vy * acc);
+  else if (rail) at.y = state.y + railTop(rail, ad) - railTop(rail, state.d);
   else if (down && state.y > floor + 0.15) at.y = state.y; // ぶつかって落ちていく途中
   // カメラは台を除いた雪面を基準にして、台の先でがくんと下がらないようにする
   const plain = baseAt(ax, ad);
   const height = at.y - plain;
-  normal.lerp(normalAt(ax, ad), ease(state.air ? 2.5 : 10)).normalize();
+  const up = rail ? new THREE.Vector3(0, 1, railTop(rail, ad + 0.5) - railTop(rail, ad - 0.5)).normalize() : normalAt(ax, ad);
+  normal.lerp(up, ease(state.air ? 2.5 : rail ? 20 : 10)).normalize();
   const slope = (heightAt(ax, ad + 0.4) - heightAt(ax, ad - 0.4)) / 0.8;
   if (dt > 0) {
     bobV += ((slope - lastSlope) * state.speed * 0.5 - bob * 130 - bobV * 13 * 1) * dt + (slope - lastSlope) * -state.speed * 0.12;
@@ -244,7 +248,7 @@ function draw(dt: number) {
 
   // 跡と粉雪
   const edge = Math.min(1, Math.abs(bank) * 1.6);
-  trail.add(at.clone().addScaledVector(side, Math.sign(bank) * edge * 0.09), side, 0.13 - edge * 0.05 + brake * 0.42 + fall * 0.35, state.air || hop > 0.12 ? 0 : 0.75 + edge * 0.25);
+  trail.add(at.clone().addScaledVector(side, Math.sign(bank) * edge * 0.09), side, 0.13 - edge * 0.05 + brake * 0.42 + fall * 0.35, state.air || rail || hop > 0.12 ? 0 : 0.75 + edge * 0.25);
   const nose = new THREE.Vector3(Math.sin(state.heading + skid + spin), 0, -Math.cos(state.heading + skid + spin));
   const inside = side.clone().multiplyScalar(Math.sign(bank || 1) * edge * 0.12);
   const on = (k: number) => {
@@ -264,12 +268,14 @@ function draw(dt: number) {
     for (const s of [-1, 1])
       powder.emit(on(-0.7), on(0.7), side.clone().multiplyScalar(s * (1.5 + power * 2.5)).addScaledVector(fwd, state.speed * 0.8), Q.powder * amount * 0.5, power);
   };
+  const mounted = landed && !!rail;
   if (left) {
-    puff(0.03, 0.4);
+    if (state.offRail < 0) puff(0.03, 0.4);
     sound.jump();
   }
-  if (landed && !down) sound.land(state.impact);
-  if (landed || crashed) {
+  if (mounted) sound.clank();
+  else if (landed && !down) sound.land(state.impact);
+  if ((landed && !mounted) || crashed) {
     burst = down ? 0.16 : 0.04 + state.impact * 0.01;
     burstPower = down ? 0.9 : 0.3 + state.impact * 0.06;
   }
@@ -291,7 +297,7 @@ function draw(dt: number) {
   jolt *= 1 - ease(6);
   if (down && hop < 0.15) puff(dt * 0.7 * Math.min(1, state.speed / 10), 0.7);
   powder.update(dt);
-  if (dt > 0) sound.update({ speed: state.speed, cut: riding ? Math.min(1, Math.abs(steer) * 1.1) : 0, brake, air: state.air, down, mult: score.mult });
+  if (dt > 0) sound.update({ speed: state.speed, cut: riding ? Math.min(1, Math.abs(steer) * 1.1) : 0, brake, air: state.air, rail: !!rail, down, mult: score.mult });
 
   // カメラ：低く、近く。速いほど広く見せる
   camHeading += (state.heading * 0.72 - camHeading) * ease(3.6);
@@ -309,8 +315,8 @@ function draw(dt: number) {
   camera.up.set(Math.sin(-camRoll), Math.cos(camRoll), 0);
   camera.lookAt(view.x + Math.sin(camHeading) * 7 - 0.35, view.y - 0.55, -(view.d + Math.cos(camHeading) * 7));
   camera.fov += (58 + fast * 14 + tuck * 3 - camera.fov) * ease(3);
-  if (dressing) {
-    // 着せ替え中は、前から見せる。体は画面の左に寄せる
+  if (home || dressing) {
+    // 滑る前と着せ替え中は、前から見せる。体は画面の左に寄せる
     const a = 0.75 + Math.sin(performance.now() * 0.0005) * 0.75;
     const from = new THREE.Vector3(Math.sin(a), 0, -Math.cos(a));
     camera.position.copy(at).addScaledVector(from, 4.1).addScaledVector(UP, 0.2);
@@ -350,7 +356,7 @@ function draw(dt: number) {
   distEl.textContent = state.finish ? '' : `ゴールまで ${Math.max(0, Math.ceil(CONFIG.goal - state.d))} m`;
   if (score.done && !shown) showResult();
   jumpEl.style.setProperty('--charge', state.charge.toFixed(3));
-  document.body.classList.toggle('air', state.air);
+  document.body.classList.toggle('air', state.air || !!rail);
   if (left && !keyboard) hint.style.opacity = '0';
   renderer.info.reset();
   post.render(scene, camera, dt, t);
@@ -361,6 +367,7 @@ const gatesEl = document.getElementById('gates')!;
 let gateSeen = 0;
 let gateUntil = 0;
 let gateTold = -1;
+let railTold = -1;
 /** 旗門を通るたびに、いくつ通れたかを出す */
 function showGates() {
   if (state.gate !== gateSeen) {
@@ -381,6 +388,13 @@ function showGates() {
   if (next?.n === 0 && next.run !== gateTold && next.d - state.d < 75) {
     gateTold = next.run;
     gatesEl.textContent = 'この先 旗門　ポールの間を通ろう';
+    gatesEl.className = 'show';
+    gateUntil = state.time + 3;
+  }
+  const ahead = course.rails.findIndex((r) => r.d > state.d && r.d - state.d < 60);
+  if (ahead >= 0 && ahead !== railTold) {
+    railTold = ahead;
+    gatesEl.textContent = 'この先 レール　近くで跳ぶと乗れる';
     gatesEl.className = 'show';
     gateUntil = state.time + 3;
   }
@@ -456,6 +470,27 @@ function showResult() {
 
 // 着せ替え：滑りを止めて選ぶ。選んだ服はすぐに反映され、次に開いたときも残る
 let dressing = false;
+let home = true; // 滑る前の画面
+/** いま出すべき画面だけを出す */
+const refresh = () => {
+  $('home').classList.toggle('show', home && !dressing && !naming);
+  $('dress').classList.toggle('show', dressing);
+  $('naming').classList.toggle('show', naming);
+  document.body.classList.toggle('menu', home || dressing);
+  $('rider-name').textContent = $('who').textContent = name;
+  const best = loadBest();
+  $('home-best').textContent = best ? `自己ベスト ${best.toLocaleString()}` : '';
+};
+let used: KeyboardEvent | null = null;
+const start = () => {
+  if (!home || dressing || naming) return;
+  home = false;
+  camera.fov = 58;
+  controls.reset();
+  (document.activeElement as HTMLElement | null)?.blur();
+  refresh();
+};
+$('start').addEventListener('click', start);
 const look = loadLook();
 rider.setLook(look);
 const racks = $('racks');
@@ -488,21 +523,27 @@ for (const { slot, label } of SLOTS) {
   racks.append(rack);
 }
 const setDressing = (on: boolean) => {
-  if (naming || on === dressing) return;
+  // 滑っている間は着替えられない
+  if (naming || on === dressing || (on && !home && !shown)) return;
   dressing = on;
-  $('dress').classList.toggle('show', on);
-  document.body.classList.toggle('dressing', on);
   camera.fov = 58;
   controls.reset();
   (document.activeElement as HTMLElement | null)?.blur();
+  refresh();
 };
 $('wear').addEventListener('click', () => setDressing(true));
 $('rewear').addEventListener('click', () => setDressing(true));
 $('dressed').addEventListener('click', () => setDressing(false));
 window.addEventListener('keydown', (e) => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.target instanceof HTMLInputElement) return;
+  const button = e.target instanceof HTMLButtonElement;
+  const go = !button && (e.code === 'Enter' || e.code === 'Space');
   if (e.code === 'KeyC') setDressing(!dressing);
-  if (dressing && (e.code === 'Escape' || e.code === 'Enter') && !(e.target instanceof HTMLButtonElement)) setDressing(false);
+  else if (dressing && (e.code === 'Escape' || go)) setDressing(false);
+  else if (home && !naming && go) start();
+  else return;
+  used = e; // 1回押しただけで、次の画面まで進まないようにする
+  e.preventDefault();
 });
 
 // 名前：最初に一度だけ聞く。結果の画面から、いつでも変えられる
@@ -512,7 +553,7 @@ const nameBox = $('name') as HTMLInputElement;
 function askName() {
   naming = true;
   nameBox.value = name;
-  $('naming').classList.add('show');
+  refresh();
   if (keyboard) nameBox.select();
 }
 document.querySelector('#naming form')!.addEventListener('submit', (e) => {
@@ -522,11 +563,11 @@ document.querySelector('#naming form')!.addEventListener('submit', (e) => {
   naming = false;
   nameBox.blur();
   window.scrollTo(0, 0); // スマホのキーボードでずれた画面を戻す
-  $('who').textContent = name;
-  $('naming').classList.remove('show');
+  refresh();
   controls.reset();
 });
 $('rename').addEventListener('click', askName);
+$('home-rename').addEventListener('click', askName);
 
 /** 最初の場所に戻って、もう一度滑る */
 function restart() {
@@ -535,7 +576,7 @@ function restart() {
   tricksSeen = fallsSeen = 0;
   trickEl.className = '';
   gateSeen = gateUntil = 0;
-  gateTold = -1;
+  gateTold = railTold = -1;
   gatesEl.className = '';
   shown = wasAir = wasDown = false;
   result.classList.remove('show');
@@ -553,7 +594,7 @@ function restart() {
 document.getElementById('again')!.addEventListener('click', restart);
 window.addEventListener('keydown', (e) => {
   // ゴールの瞬間に押していたスペースで、すぐ始まってしまわないようにする
-  if (shown && !naming && !dressing && !e.repeat && state.time > shownAt + 1 && (e.code === 'Space' || e.code === 'Enter')) {
+  if (shown && e !== used && !naming && !dressing && !e.repeat && state.time > shownAt + 1 && (e.code === 'Space' || e.code === 'Enter')) {
     e.preventDefault();
     restart();
   }
@@ -566,14 +607,15 @@ function frame(now: number) {
   sound.pause(portrait.matches);
   if (portrait.matches || document.hidden) return controls.reset();
   // 名前や服を選んでいる間は、止めて待つ
-  const waiting = naming || dressing;
+  const waiting = home || naming || dressing;
   sound.hush(waiting);
   if (!waiting) keepSmooth(raw);
   draw(waiting ? 0 : Math.min(0.05, raw));
-  Object.assign(window, { __awv: { state, score, sound: sound.state, gate: course.gates[0], ratio, high: HIGH, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } });
+  Object.assign(window, { __awv: { state, score, sound: sound.state, gate: course.gates[0], rail: course.rails[0], ratio, high: HIGH, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } });
 }
 
 if (loadName() === null) askName();
+refresh();
 // 最初の1枚を描いて準備を済ませてから、滑り出す
 draw(0);
 document.getElementById('loading')!.remove();

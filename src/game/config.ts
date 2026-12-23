@@ -47,6 +47,14 @@ export const CONFIG = {
   gateGap: 27, // 旗門の間隔
   gateSwing: 3.6, // 中心から左右に振れる幅
   gateHalf: 2.4, // 旗門の幅の半分
+  railLength: 32,
+  railHeight: 0.55,
+  railSide: 1.6, // 道の真ん中から、レールまでの横の距離
+  railReach: 3.4, // 横にこれだけ離れていても、跳べば吸い寄せる
+  railPull: 5, // 吸い寄せる速さ
+  railEarly: 8, // レールの手前にこれだけ届かない跳び方でも、助けて届かせる
+  railPop: 1.3, // レールの終わりで、ふわっと跳ね上がる速さ
+  railMin: 11, // レールの上での一番遅い速さ
   bumpSlow: 0.4, // 木や岩にぶつかったあとに残る速さの割合
   pisteHalfWidth: 22, // コースの幅の半分
   maxX: 27, // これより外へは出られない
@@ -59,6 +67,10 @@ export const CONFIG = {
     grabSecond: 200, // つかんでいた1秒ごとの点
     grabMin: 0.15, // これより短いグラブは数えない（秒）
     combo: 1.5, // 回転しながらグラブ
+    rail: 150, // レールに乗った
+    railSecond: 200, // 乗っていた1秒ごと
+    railSlide: 1.5, // 板を横にして滑ったとき
+    railMinTime: 0.25,
     gate: 50,
     gatePerfect: 500, // 1区間を全部通ったとき
     multStep: 0.5,

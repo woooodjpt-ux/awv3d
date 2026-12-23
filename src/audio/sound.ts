@@ -5,7 +5,7 @@ export interface Ride {
   speed: number;
   cut: number; // 曲がっている強さ 0〜1
   brake: number;
-  air: boolean;
+  air: boolean; rail: boolean;
   down: boolean;
   mult: number;
 }
@@ -62,7 +62,7 @@ export function createSound(first: Mode) {
     };
     return {
       master, sfx, music, air, parts, hiss, jingle: sleighBell(ctx),
-      wind: stream('bandpass', 420, 0.7), snow: stream('bandpass', 2600, 0.6), carve: stream('bandpass', 850, 0.8),
+      wind: stream('bandpass', 420, 0.7), snow: stream('bandpass', 2600, 0.6), carve: stream('bandpass', 850, 0.8), metal: stream('bandpass', 1900, 7),
     };
   }
 
@@ -159,16 +159,18 @@ export function createSound(first: Mode) {
       levels();
     },
     /** 毎コマ呼んで、風と雪の音、曲の重なりを滑りに合わせる */
-    update({ speed, cut, brake, air, down, mult }: Ride) {
+    update({ speed, cut, brake, air, rail, down, mult }: Ride) {
       if (!ctx || !kit) return;
       const t = ctx.currentTime;
       const v = Math.min(1.2, speed / 24);
-      const on = air ? 0 : 1;
+      const on = air || rail ? 0 : 1;
+      kit.metal.g.setTargetAtTime(rail ? 0.3 + v * 0.3 : 0, t, 0.03);
+      kit.metal.f.setTargetAtTime(1500 + v * 900, t, 0.08);
       kit.wind.g.setTargetAtTime(v * v * (air ? 0.36 : 0.24), t, 0.12);
       kit.wind.f.setTargetAtTime(280 + v * 520 + (air ? 220 : 0), t, 0.15);
-      kit.snow.g.setTargetAtTime(on * v * (0.05 + cut * 0.13 + brake * 0.22 + (down ? 0.16 : 0)), t, 0.04);
-      kit.snow.f.setTargetAtTime(2100 + v * 1500 - brake * 700, t, 0.08);
-      kit.carve.g.setTargetAtTime(on * v * (cut * 0.16 + brake * 0.24), t, 0.05);
+      kit.snow.g.setTargetAtTime(on * v * (0.02 + cut * 0.06 + brake * 0.11 + (down ? 0.1 : 0)), t, 0.04);
+      kit.snow.f.setTargetAtTime(1500 + v * 900 - brake * 450, t, 0.08);
+      kit.carve.g.setTargetAtTime(on * v * (cut * 0.1 + brake * 0.15), t, 0.05);
       kit.air.frequency.setTargetAtTime(air ? 1500 : down ? 700 : 15000, t, air || down ? 0.09 : 0.05);
       kit.parts.drums.gain.setTargetAtTime(down ? 0 : Math.min(0.85, Math.max(0, (speed - 9) / 6)), t, 0.5);
       kit.parts.sparkle.gain.setTargetAtTime(Math.min(1, (mult - 1) / 1.5) * 1.8, t, 0.4);
@@ -176,13 +178,18 @@ export function createSound(first: Mode) {
     /** 選んでいる間は、風と雪の音だけ止める */
     hush(v: boolean) {
       if (!v || !ctx || !kit) return;
-      for (const s of [kit.wind, kit.snow, kit.carve]) s.g.setTargetAtTime(0, ctx.currentTime, 0.1);
+      for (const s of [kit.wind, kit.snow, kit.carve, kit.metal]) s.g.setTargetAtTime(0, ctx.currentTime, 0.1);
     },
     jump: () => burst('bandpass', 500, 2400, 0.4, 0.22),
     land(impact: number) {
       const p = Math.min(1, 0.35 + impact * 0.06);
       thump(0.6 * p);
       burst('lowpass', 3200, 500, 0.5 * p, 0.3);
+    },
+    /** レールに乗った、金属の音 */
+    clank() {
+      thump(0.3);
+      ring([83, 90.4, 97.7], 0, 0.09, 0.35);
     },
     hit(power: number) {
       thump(0.85 * power);

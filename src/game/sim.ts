@@ -1,6 +1,6 @@
 import { CONFIG } from './config.ts';
 import { course, kickerAt } from './course.ts';
-import { heightAt } from './terrain.ts';
+import { heightAt, railTop } from './terrain.ts';
 
 export interface Input {
   steer: number; // -1（左）〜 1（右）。空中では回転の向き
@@ -32,6 +32,12 @@ export interface State {
   impact: number; // 最後の着地の強さ（m/秒）
   hit: number; // 転んだ瞬間の速さ（m/秒）
   climb: number; // 滑っているときの上下の速さ。台の先から飛び出す勢いになる
+  rail: number; // 乗っているレールの番号。-1 なら乗っていない
+  railTime: number; // 乗っていた秒数
+  railSlide: boolean; // 板を横にして滑ったか
+  spinLock: boolean; // レールで押していた回転ボタンを、離すまで効かせない
+  railSpin: number; // レールの上での板の向き（90度きざみ）
+  offRail: number; // 今のジャンプで降りたレール。すぐに乗り直さない
   finish: number; // ゴールした時刻。0 ならまだ
   gate: number; // 次に通る旗門の番号（コース全体で）
   passed: number; // 今の区間で通れた旗門の数
@@ -41,7 +47,7 @@ export interface State {
 
 export const createState = (): State => ({
   x: 0, d: 0, y: heightAt(0, 0), heading: 0, speed: CONFIG.startSpeed, time: 0,
-  air: false, vy: 0, charge: 0, spin: 0, spinV: 0, spinDir: 1, late: false, reckless: false, grab: false, from: 0, grabTime: 0, crash: 0, impact: 0, hit: 0, climb: 0, finish: 0, gate: 0, passed: 0, gatesPassed: 0, gateOk: false,
+  air: false, vy: 0, charge: 0, spin: 0, spinV: 0, spinDir: 1, late: false, reckless: false, grab: false, from: 0, grabTime: 0, crash: 0, impact: 0, hit: 0, climb: 0, rail: -1, railTime: 0, railSlide: false, spinLock: false, railSpin: 0, offRail: -1, finish: 0, gate: 0, passed: 0, gatesPassed: 0, gateOk: false,
 });
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -101,14 +107,88 @@ function bump(s: State): boolean {
   return hit;
 }
 
+/** 近くのレールへ吸い寄せ、ちょうど乗れる跳び方に導く。戻り値は下向きに引く強さ */
+function aim(s: State, input: Input, dt: number): number {
+  const free = CONFIG.airGravity;
+  const ahead = Math.cos(s.heading) * s.speed;
+  const land = s.d + ahead * timeToLand(s);
+  for (const [i, r] of course.rails.entries()) {
+    const end = r.d + CONFIG.railLength;
+    const dx = r.x - s.x;
+    if (i === s.offRail || s.d > end - 2 || land < r.d - CONFIG.railEarly || r.d - s.d > 45 || Math.abs(dx) > CONFIG.railReach) continue;
+    // はっきり反対へ倒しているときは、乗る気がないとみなす
+    if (!input.spin && input.steer * Math.sign(dx) < -0.6 && Math.abs(dx) > 0.5) continue;
+    const arrive = Math.max(0.1, (r.d - s.d) / Math.max(1, ahead));
+    s.heading *= Math.exp(-5 * dt);
+    s.x += dx * Math.min(1, dt * Math.max(CONFIG.railPull, 2.5 / arrive));
+
+    const top = railTop(r, s.d);
+    const slope = (railTop(r, s.d + 0.5) - railTop(r, s.d - 0.5)) * s.speed;
+    if (s.d >= r.d && Math.abs(dx) < 0.5 && s.y < top + 0.15 && s.vy < slope + 1) {
+      s.rail = i;
+      s.railTime = 0;
+      s.railSlide = Math.abs(Math.sin(s.spin)) > 0.7;
+      s.railSpin = Math.round(s.spin / (Math.PI / 2)) * (Math.PI / 2);
+      s.impact = Math.max(0, slope - s.vy);
+      s.air = s.grab = false;
+      s.vy = s.spinV = 0;
+      return free;
+    }
+    // レールの始まりの少し先に、ちょうど降りる弧を描かせる
+    const time = Math.max(0.3, (r.d + 3 - s.d) / Math.max(1, ahead));
+    const goal = railTop(r, s.d + ahead * time);
+    return clamp((2 * (s.y + s.vy * time - goal)) / (time * time), free * 0.4, free * 7);
+  }
+  return free;
+}
+
+/** レールの上を滑る。落ちることはない */
+function grind(s: State, input: Input, dt: number): void {
+  const r = course.rails[s.rail]!;
+  s.railTime += dt;
+  s.x += (r.x - s.x) * (1 - Math.exp(-18 * dt));
+  s.heading *= Math.exp(-10 * dt);
+  // 回転ボタンを押している間は、板を横にして滑る
+  if (input.spin) s.railSlide = true;
+  const across = s.railSpin + (input.spin && Math.abs(Math.sin(s.railSpin)) < 0.5 ? (s.spinDir * Math.PI) / 2 : 0);
+  s.spin += (across - s.spin) * (1 - Math.exp(-14 * dt));
+  s.speed += (CONFIG.gravity * (Math.sin(CONFIG.slope) - 0.02) - CONFIG.drag * s.speed * s.speed) * dt;
+  s.speed = Math.max(CONFIG.railMin, s.speed);
+  s.y -= railTop(r, s.d);
+  s.d += s.speed * dt;
+  const top = railTop(r, s.d);
+  s.y += top;
+  s.y += (top - s.y) * (1 - Math.exp(-28 * dt));
+  if (input.jump) s.charge = Math.min(1, s.charge + dt / CONFIG.chargeTime);
+  const end = s.d >= r.d + CONFIG.railLength;
+  if (!end && (input.jump || s.charge === 0)) return;
+  s.climb = (railTop(r, s.d) - railTop(r, s.d - 1)) * s.speed;
+  s.y = Math.max(s.y, top);
+  s.offRail = s.rail;
+  s.rail = -1;
+  leap(s, false);
+  s.spinLock = input.spin;
+  if (end) s.vy += CONFIG.railPop;
+}
+
+/** 跳ばずにレールへ触れたら、転ばせずに横へよける */
+function brush(s: State, dt: number): void {
+  for (const r of course.rails) {
+    const dx = s.x - r.x;
+    if (s.d > r.d - 0.6 && s.d < r.d + CONFIG.railLength && Math.abs(dx) < 0.45) s.x += (dx < 0 ? -1 : 1) * 4 * dt;
+  }
+}
+
 function fly(s: State, input: Input, dt: number): void {
+  if (!input.spin) s.spinLock = false;
+  const wants = input.spin && !s.spinLock;
   if (Math.abs(input.steer) > 0.25) s.spinDir = Math.sign(input.steer);
   const left = timeToLand(s);
   if (!s.late && left < CONFIG.landHelp) {
     s.late = true;
-    s.reckless = input.spin && Math.abs(misalign(s.spin + s.spinV * left)) > CONFIG.helpLimit;
+    s.reckless = wants && Math.abs(misalign(s.spin + s.spinV * left)) > CONFIG.helpLimit;
   }
-  const spinning = input.spin && (!s.late || s.reckless);
+  const spinning = wants && (!s.late || s.reckless);
   s.spinV += ((spinning ? s.spinDir * CONFIG.spinRate : 0) - s.spinV) * (1 - Math.exp(-CONFIG.spinEase * dt));
   s.spin += s.spinV * dt;
   if (!spinning && !s.reckless) {
@@ -116,9 +196,11 @@ function fly(s: State, input: Input, dt: number): void {
     const pull = CONFIG.spinAssist * Math.max(0.35, 1 - Math.abs(s.spinV) / CONFIG.spinRate) * dt;
     s.spin += clamp(settle(s.spin) - s.spin, -pull, pull);
   }
+  const pull = aim(s, input, dt);
+  if (s.rail >= 0) return;
   s.grab = input.grab;
   if (s.grab) s.grabTime += dt;
-  s.vy -= CONFIG.airGravity * dt;
+  s.vy -= pull * dt;
   s.y += s.vy * dt;
   move(s, dt);
   if (bump(s)) return knock(s);
@@ -167,6 +249,8 @@ function slide(s: State, input: Input, dt: number): void {
     return leap(s, kickerAt(s.x, s.d) > 0.2);
   }
   move(s, dt);
+  brush(s, dt);
+  s.offRail = -1;
   if (bump(s)) return knock(s);
   const ground = heightAt(s.x, s.d);
   // 台の先で足元がなくなったら、その勢いのまま飛び出す
@@ -228,6 +312,7 @@ export function step(s: State, player: Input, dt: number): void {
   const input = s.finish ? STOP : player;
   if (s.crash > 0) tumble(s, dt);
   else if (s.air) fly(s, input, dt);
+  else if (s.rail >= 0) grind(s, input, dt);
   else slide(s, input, dt);
   s.time += dt;
   countGates(s);

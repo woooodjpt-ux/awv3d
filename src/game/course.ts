@@ -4,7 +4,8 @@ import { hash } from './noise.ts';
 export interface Kicker { x: number; d: number } // d は坂の始まり。台の先は d + kickerLength
 export interface Obstacle { kind: 'tree' | 'rock'; x: number; d: number; s: number; r: number; top: number; turn: number }
 export interface Gate { x: number; d: number; run: number; n: number } // run は何番目の区間、n はその中の順番
-export interface Course { kickers: Kicker[]; gates: Gate[]; obstacles: Obstacle[]; lane(d: number): number }
+export interface Rail { x: number; d: number } // d は始まり。終わりは d + railLength
+export interface Course { rails: Rail[]; kickers: Kicker[]; gates: Gate[]; obstacles: Obstacle[]; lane(d: number): number }
 
 /**
  * 同じシードなら同じコース。
@@ -16,6 +17,8 @@ export function buildCourse(seed: number): Course {
   const points = [{ d: -100, x: 0 }, { d: CONFIG.firstObstacle, x: 0 }];
   const kickers: Kicker[] = [];
   const gates: Gate[] = [];
+  const rails: Rail[] = [];
+  let feature = 0; // 台、レール、台、台、レール、台…の順に置く
   let run = 0;
   const last = CONFIG.goal - CONFIG.goalClear;
   let d: number = CONFIG.firstObstacle;
@@ -43,6 +46,17 @@ export function buildCourse(seed: number): Course {
       x = Math.max(-CONFIG.laneMax, Math.min(CONFIG.laneMax, x + way * len * (0.08 + rnd() * 0.11)));
       d += len;
       points.push({ d, x });
+    } else if (feature % 3 === 1) {
+      const start = d + 24;
+      const end = start + CONFIG.railLength + 20;
+      if (end > last) break;
+      // 道のすぐ横に、道と並べて置く。端に近いときは内側
+      const side = x > 6 ? -1 : x < -6 ? 1 : rnd() < 0.5 ? -1 : 1;
+      rails.push({ x: x + side * CONFIG.railSide, d: start });
+      d = end;
+      points.push({ d, x });
+      feature++;
+      turns = 1 + Math.floor(rnd() * 2);
     } else {
       const start = d + 14;
       const end = start + CONFIG.kickerLength + CONFIG.landing;
@@ -50,7 +64,8 @@ export function buildCourse(seed: number): Course {
       kickers.push({ x, d: start });
       d = end;
       points.push({ d, x });
-      turns = 2 + Math.floor(rnd() * 2);
+      feature++;
+      turns = 1 + Math.floor(rnd() * 2);
     }
   }
   points.push({ d: 1e6, x });
@@ -63,7 +78,8 @@ export function buildCourse(seed: number): Course {
     const t = Math.max(0, (at - a.d) / (b.d - a.d));
     return a.x + (b.x - a.x) * t * t * (3 - 2 * t);
   };
-  const jumpZone = (at: number) => kickers.some((k) => at > k.d - 16 && at < k.d + CONFIG.kickerLength + CONFIG.landing);
+  const railZone = (at: number) => rails.some((r) => at > r.d - 26 && at < r.d + CONFIG.railLength + 24);
+  const jumpZone = (at: number) => railZone(at) || kickers.some((k) => at > k.d - 16 && at < k.d + CONFIG.kickerLength + CONFIG.landing);
 
   const gateZone = (at: number) => gates.some((g) => Math.abs(at - g.d) < CONFIG.gateGap);
 
@@ -87,7 +103,7 @@ export function buildCourse(seed: number): Course {
     obstacles.push({ kind: tree ? 'tree' : 'rock', x: ox, d: at, s, r, top: tree ? s * 0.8 : s * 0.7, turn });
   }
   obstacles.sort((a, b) => a.d - b.d);
-  return { kickers, gates, obstacles, lane };
+  return { kickers, gates, rails, obstacles, lane };
 }
 
 export let course = buildCourse(CONFIG.seed);

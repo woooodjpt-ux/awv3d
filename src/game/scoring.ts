@@ -21,11 +21,12 @@ export interface Score {
   wasAir: boolean;
   wasDown: boolean;
   gate: number;
+  wasRail: boolean;
 }
 
 export const createScore = (): Score => ({
   distance: 0, tricks: 0, gates: 0, time: 0, mult: 1, hold: 0, trick: null, trickCount: 0, best: null,
-  gateGain: 0, lost: 1, falls: 0, done: false, wasAir: false, wasDown: false, gate: 0,
+  gateGain: 0, lost: 1, falls: 0, done: false, wasAir: false, wasDown: false, gate: 0, wasRail: false,
 });
 
 export const total = (p: Score) => p.distance + p.tricks + p.gates + p.time;
@@ -47,6 +48,23 @@ export function judge(halves: number, grab: number): { name: string; points: num
   };
 }
 
+/** 技を1つ決めた。倍率をかけて足し、倍率を1段上げる */
+function award(p: Score, name: string, base: number): void {
+  const points = Math.round(base * p.mult);
+  p.trick = { name, points, mult: p.mult };
+  p.trickCount++;
+  p.tricks += points;
+  if (!p.best || points > p.best.points) p.best = p.trick;
+  p.mult = Math.min(RULE.multMax, p.mult + RULE.multStep);
+  p.hold = 0;
+}
+
+/** レールの点。板を横にして乗ると高い */
+export const judgeRail = (seconds: number, sideways: boolean) => ({
+  name: sideways ? 'ボードスライド' : 'レール',
+  points: Math.round((RULE.rail + seconds * RULE.railSecond) * (sideways ? RULE.railSlide : 1)),
+});
+
 /** sim の step のあとに毎回呼ぶ */
 export function track(p: Score, s: State, dt: number): void {
   if (p.done) return;
@@ -59,17 +77,15 @@ export function track(p: Score, s: State, dt: number): void {
     p.mult = 1;
     p.hold = 0;
   } else if (p.wasAir && !s.air && !down) {
-    const t = judge(Math.round(Math.abs(s.spin - s.from) / Math.PI), s.grabTime);
-    if (t) {
-      const points = Math.round(t.points * p.mult);
-      p.trick = { name: t.name, points, mult: p.mult };
-      p.trickCount++;
-      p.tricks += points;
-      if (!p.best || points > p.best.points) p.best = p.trick;
-      p.mult = Math.min(RULE.multMax, p.mult + RULE.multStep);
-      p.hold = 0;
-    }
+    const t = judge(Math.round(Math.abs(s.spin - s.from) / Math.PI - 0.01), s.grabTime);
+    if (t) award(p, t.name, t.points);
   }
+  const rail = s.rail >= 0;
+  if (p.wasRail && !rail && !down && s.railTime >= RULE.railMinTime) {
+    const t = judgeRail(s.railTime, s.railSlide);
+    award(p, t.name, t.points);
+  }
+  p.wasRail = rail;
   p.wasDown = down;
   p.wasAir = s.air;
 
@@ -85,7 +101,7 @@ export function track(p: Score, s: State, dt: number): void {
   }
 
   // しばらく何も決めないと、倍率が1段下がる
-  if (p.mult > 1 && !s.air && !s.finish && (p.hold += dt) >= RULE.holdTime) {
+  if (p.mult > 1 && !s.air && !rail && !s.finish && (p.hold += dt) >= RULE.holdTime) {
     p.mult = Math.max(1, p.mult - RULE.multStep);
     p.hold = 0;
   }

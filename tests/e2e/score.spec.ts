@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 
-const ready = (page: any) => page.waitForFunction(() => (window as any).__awv?.state.time > 0.5, null, { timeout: 30_000 });
+const ready = async (page: any) => {
+  await page.locator('#start').click();
+  await page.waitForFunction(() => (window as any).__awv?.state.time > 0.5, null, { timeout: 30_000 });
+};
 const num = async (page: any, id: string) => Number((await page.locator(id).textContent())!.replace(/,/g, ''));
 /** 空中に置いて、1回転したところから着地させる */
 const trick = (page: any) =>

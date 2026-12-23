@@ -4,6 +4,7 @@ const awv = (page: any, f: string) => page.evaluate(`window.__awv.state.${f}`);
 
 test('曲がりながら右のボタンでため、離すと跳び、回転とグラブを同時に押せる', async ({ page }) => {
   await page.goto('./');
+  await page.locator('#start').click();
   await page.waitForFunction(() => (window as any).__awv?.state.time > 2, null, { timeout: 30_000 });
   // 本物の複数の指を使う
   const cdp = await page.context().newCDPSession(page);
@@ -37,6 +38,7 @@ test('曲がりながら右のボタンでため、離すと跳び、回転と�
 
 test('キーボードのスペース・D・Fで技が出る', async ({ page }) => {
   await page.goto('./');
+  await page.locator('#start').click();
   await page.waitForFunction(() => (window as any).__awv?.state.time > 1, null, { timeout: 30_000 });
   await page.keyboard.down('Space');
   await page.waitForFunction(() => (window as any).__awv.state.charge === 1);
