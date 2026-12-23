@@ -1,4 +1,4 @@
-import { bell, noise, render, sleighBell, type Layer } from './music.ts';
+import { bell, LENGTH, noise, render, sleighBell, type Layer } from './music.ts';
 
 export type Mode = 'all' | 'sfx' | 'off';
 export interface Ride {
@@ -10,7 +10,9 @@ export interface Ride {
   mult: number;
 }
 
-const LAYERS: Layer[] = ['tune', 'drums', 'sparkle'];
+export type Scene = 'home' | 'ride';
+const SCENES: Record<Scene, Layer[]> = { home: ['home'], ride: ['tune', 'drums', 'sparkle'] };
+const LAYERS: Layer[] = [...SCENES.home, ...SCENES.ride]; // ホームの曲を先に作る
 const NOTES = [74, 76, 78, 81, 83, 86, 88, 90]; // 旗門を通るたびに上がる音
 
 /** 音は、最初に触ったときから鳴り始める（ブラウザの決まり） */
@@ -20,11 +22,44 @@ export function createSound(first: Mode) {
   let kit: ReturnType<typeof build> | null = null;
   let paused = false;
   // 曲作りは、描画を止めないように裏で進める
-  const songs = (async () => {
-    const all: AudioBuffer[] = [];
-    for (const l of LAYERS) all.push(await render(l));
-    return all;
-  })().catch(() => null);
+  const songs: Partial<Record<Layer, AudioBuffer>> = {};
+  void (async () => {
+    for (const l of LAYERS) {
+      songs[l] = await render(l);
+      play();
+    }
+  })().catch(() => {});
+  let scene: Scene = 'home';
+  let playing: { scene: Scene; fade: GainNode; at: number; sources: Map<Layer, AudioBufferSourceNode> } | null = null;
+
+  /** 画面に合った曲を頭から流す。主旋律ができたら始め、残りの層はできしだい拍を合わせて加える */
+  function play() {
+    if (!ctx || !kit) return;
+    const layers = SCENES[scene];
+    const t = ctx.currentTime;
+    if (playing?.scene !== scene) {
+      if (!songs[layers[0]!]) return; // できあがるまでは前の曲を続け、できたらもう一度呼ばれる
+      if (playing) {
+        playing.fade.gain.setTargetAtTime(0, t, 0.18);
+        for (const s of playing.sources.values()) s.stop(t + 1.2);
+      }
+      const fade = ctx.createGain();
+      fade.connect(kit.air);
+      playing = { scene, fade, at: t + 0.12, sources: new Map() };
+    }
+    for (const l of layers) {
+      if (!songs[l] || playing.sources.has(l)) continue;
+      const s = ctx.createBufferSource();
+      s.buffer = songs[l]!;
+      s.loop = true;
+      kit.parts[l].disconnect();
+      kit.parts[l].connect(playing.fade);
+      s.connect(kit.parts[l]);
+      const when = Math.max(playing.at, t + 0.05);
+      s.start(when, (when - playing.at) % LENGTH);
+      playing.sources.set(l, s);
+    }
+  }
 
   function build(ctx: AudioContext) {
     const limiter = ctx.createDynamicsCompressor();
@@ -45,7 +80,7 @@ export function createSound(first: Mode) {
     const air = ctx.createBiquadFilter(); // 空中では、曲がこもって聞こえる
     air.frequency.value = 15000;
     air.connect(music);
-    const parts = Object.fromEntries(LAYERS.map((l) => [l, bus(l === 'tune' ? 0.95 : 0, air)])) as Record<Layer, GainNode>;
+    const parts = Object.fromEntries(LAYERS.map((l) => [l, bus(l === 'tune' || l === 'home' ? 0.95 : 0, air)])) as Record<Layer, GainNode>;
     const hiss = noise(ctx, 3);
     const stream = (type: BiquadFilterType, f: number, q: number) => {
       const s = ctx.createBufferSource();
@@ -78,17 +113,7 @@ export function createSound(first: Mode) {
       ctx = new AudioContext();
       kit = build(ctx);
       levels();
-      void songs.then((all) => {
-        if (!all || !ctx || !kit) return;
-        const at = ctx.currentTime + 0.05;
-        all.forEach((buf, i) => {
-          const s = ctx!.createBufferSource();
-          s.buffer = buf;
-          s.loop = true;
-          s.connect(kit!.parts[LAYERS[i]!]);
-          s.start(at);
-        });
-      });
+      play();
     }
     if (ctx.state !== 'running' && !document.hidden) void ctx.resume().catch(() => {});
   };
@@ -152,6 +177,11 @@ export function createSound(first: Mode) {
       wake();
       levels();
     },
+    /** ホーム画面と滑っている間で、曲を切り替える */
+    setScene(next: Scene) {
+      scene = next;
+      play();
+    },
     /** 縦向きの間など、静かにしておく */
     pause(v: boolean) {
       if (v === paused) return;
@@ -178,6 +208,7 @@ export function createSound(first: Mode) {
     /** 選んでいる間は、風と雪の音だけ止める */
     hush(v: boolean) {
       if (!v || !ctx || !kit) return;
+      kit.air.frequency.setTargetAtTime(15000, ctx.currentTime, 0.1);
       for (const s of [kit.wind, kit.snow, kit.carve, kit.metal]) s.g.setTargetAtTime(0, ctx.currentTime, 0.1);
     },
     jump: () => burst('bandpass', 500, 2400, 0.4, 0.22),
@@ -213,6 +244,14 @@ export function createSound(first: Mode) {
     goal(best: boolean) {
       ring([74, 74, 78, 81, 86, 90, ...(best ? [93, 98] : [])], 0.12, 0.24, 1.8);
       for (let i = 0; i < 6; i++) jingle(0.35, i * 0.16);
+    },
+    /** 確認用：いま流れている曲 */
+    get song() {
+      return playing?.scene ?? 'none';
+    },
+    /** 確認用：いま重なっている層の数 */
+    get layers() {
+      return playing?.sources.size ?? 0;
     },
     /** 確認用 */
     get state() {

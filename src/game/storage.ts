@@ -5,6 +5,8 @@ const BEST = 'awv3d_best';
 const NAME = 'awv3d_name';
 const LOOK = 'awv3d_look';
 const SOUND = 'awv3d_sound';
+const ID = 'awv3d_id'; // ランキングで自分の行を見分ける、でたらめな文字
+const SENT = 'awv3d_sent'; // 最後に送った点と名前
 export const DEFAULT_NAME = 'YUUDAI';
 export const NAME_MAX = 10;
 
@@ -37,6 +39,18 @@ export const loadBest = () => {
   const n = Number(get(BEST));
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 };
+let id = '';
+/** 初めてのときに作る。個人を表すものは入れない */
+export const loadId = () => {
+  id ||= get(ID) ?? '';
+  if (!/^[0-9a-f]{24}$/.test(id)) {
+    id = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    set(ID, id);
+  }
+  return id;
+};
+export const loadSent = () => get(SENT) ?? '';
+export const saveSent = (mark: string) => set(SENT, mark);
 export const loadLook = () => readLook(get(LOOK));
 export const saveLook = (look: Look) => set(LOOK, JSON.stringify(look));
 

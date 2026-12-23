@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BARS, CHORDS, LENGTH, MELODY, RATE, swing } from '../../src/audio/music.ts';
+import { BARS, CHORDS, HOME_BEAT, HOME_CHORDS, HOME_MELODY, LENGTH, MELODY, RATE, swing } from '../../src/audio/music.ts';
 
 describe('曲の楽譜', () => {
   it('16小節がそろい、1周がちょうど割り切れる', () => {
@@ -26,5 +26,19 @@ describe('曲の楽譜', () => {
   });
   it('裏の拍だけが遅れる', () => {
     expect([0, 0.5, 1, 1.5].map(swing)).toEqual([0, 0.5 + 1 / 6, 1, 1.5 + 1 / 6]);
+  });
+  it('ホームの曲も30秒で割り切れ、3拍子におさまり、小節の頭が和音に合う', () => {
+    expect(HOME_CHORDS.length * 3 * HOME_BEAT).toBe(LENGTH);
+    expect(HOME_MELODY.length).toBe(HOME_CHORDS.length);
+    HOME_MELODY.forEach((bar, i) => {
+      let end = 0;
+      for (const [beat, , len] of bar) {
+        expect(beat).toBeGreaterThanOrEqual(end);
+        end = beat + len;
+      }
+      expect(end).toBeLessThanOrEqual(3);
+      const { bass, notes } = HOME_CHORDS[i]!;
+      expect([...notes, bass, bass + 2].map((n) => n % 12), `${i + 1}小節目`).toContain(bar[0]![1] % 12);
+    });
   });
 });

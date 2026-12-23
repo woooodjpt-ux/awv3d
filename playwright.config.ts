@@ -18,7 +18,9 @@ export default defineConfig({
     launchOptions: { args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu'] },
   },
   webServer: {
-    command: 'npm run build && npx vite preview --port 4174 --strictPort',
+    // 本物のランキングに書き込まないように、にせの住所で組み立て、別の場所に置く
+    command: 'npx tsc && npx vite build --outDir test-dist --emptyOutDir && npx vite preview --port 4174 --strictPort --outDir test-dist',
+    env: { VITE_RANKING_URL: 'https://ranking.test' },
     url: 'http://localhost:4174/awv3d/',
     reuseExistingServer: false,
     timeout: 120_000,

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { createSound, type Mode } from './audio/sound.ts';
+import { loadRanking, rankOf, ready as rankingReady, sendBest } from './net/ranking.ts';
 import { CONFIG } from './game/config.ts';
 import { createScore, total, track } from './game/scoring.ts';
 import { createState, step } from './game/sim.ts';
-import { cleanName, DEFAULT_NAME, loadBest, loadLook, loadName, loadSound, saveBest, saveLook, saveName, saveSound } from './game/storage.ts';
+import { cleanName, DEFAULT_NAME, loadBest, loadId, loadLook, loadName, loadSound, saveBest, saveLook, saveName, saveSound } from './game/storage.ts';
 import { pick, SLOTS, WARDROBE } from './game/wardrobe.ts';
 import { baseAt, heightAt, railTop } from './game/terrain.ts';
 import { createControls } from './input/controls.ts';
@@ -448,6 +449,7 @@ function showResult() {
   const old = loadBest();
   const isNew = sum > old;
   if (isNew) saveBest(sum);
+  void sendBest();
   sound.goal(isNew);
   const put = (id: string, text: string) => ($(id).textContent = text);
   put('who', name);
@@ -471,9 +473,11 @@ function showResult() {
 // 着せ替え：滑りを止めて選ぶ。選んだ服はすぐに反映され、次に開いたときも残る
 let dressing = false;
 let home = true; // 滑る前の画面
+let ranking = false;
 /** いま出すべき画面だけを出す */
 const refresh = () => {
-  $('home').classList.toggle('show', home && !dressing && !naming);
+  $('home').classList.toggle('show', home && !dressing && !naming && !ranking);
+  $('ranking').classList.toggle('show', ranking);
   $('dress').classList.toggle('show', dressing);
   $('naming').classList.toggle('show', naming);
   document.body.classList.toggle('menu', home || dressing);
@@ -483,8 +487,9 @@ const refresh = () => {
 };
 let used: KeyboardEvent | null = null;
 const start = () => {
-  if (!home || dressing || naming) return;
+  if (!home || dressing || naming || ranking) return;
   home = false;
+  sound.setScene('ride');
   camera.fov = 58;
   controls.reset();
   (document.activeElement as HTMLElement | null)?.blur();
@@ -524,7 +529,7 @@ for (const { slot, label } of SLOTS) {
 }
 const setDressing = (on: boolean) => {
   // 滑っている間は着替えられない
-  if (naming || on === dressing || (on && !home && !shown)) return;
+  if (naming || ranking || on === dressing || (on && !home && !shown)) return;
   dressing = on;
   camera.fov = 58;
   controls.reset();
@@ -538,13 +543,69 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.target instanceof HTMLInputElement) return;
   const button = e.target instanceof HTMLButtonElement;
   const go = !button && (e.code === 'Enter' || e.code === 'Space');
-  if (e.code === 'KeyC') setDressing(!dressing);
+  if (ranking && (e.code === 'Escape' || go)) setRanking(false);
+  else if (e.code === 'KeyR') setRanking(!ranking);
+  else if (e.code === 'KeyC') setDressing(!dressing);
   else if (dressing && (e.code === 'Escape' || go)) setDressing(false);
   else if (home && !naming && go) start();
   else return;
   used = e; // 1回押しただけで、次の画面まで進まないようにする
   e.preventDefault();
 });
+
+// ランキング：みんなの名前と、一番いい点
+const note = $('rank-note');
+const rankRow = (tag: string, place: number | string, who: string, points: number) => {
+  const row = document.createElement(tag);
+  for (const [cls, text] of [['place', `${place}`], ['who', who], ['pts', points.toLocaleString()]] as const) {
+    const cell = document.createElement('span');
+    cell.className = cls;
+    cell.textContent = text;
+    row.append(cell);
+  }
+  return row;
+};
+let asked = 0;
+async function fillRanking() {
+  const ask = ++asked;
+  const list = $('ranks');
+  const mine = $('my-rank');
+  list.replaceChildren();
+  mine.replaceChildren();
+  $('rank-again').hidden = true;
+  if (!rankingReady) return void (note.textContent = 'ランキングは準備中です');
+  note.textContent = '読み込み中…';
+  try {
+    const all = await loadRanking();
+    if (ask !== asked) return;
+    note.textContent = all.length ? '' : 'まだ記録がありません。一番乗りになろう！';
+    for (const e of all) {
+      const place = rankOf(all, e.score);
+      const row = rankRow('li', place, e.name, e.score);
+      row.classList.toggle('top', place <= 3);
+      row.classList.toggle('me', e.id === loadId());
+      list.append(row);
+    }
+    // 表に入っていないときは、自分の点を下に出す
+    const best = loadBest();
+    if (best && !all.some((e) => e.id === loadId())) mine.append(...rankRow('div', '―', name, best).children);
+    list.querySelector('.me')?.scrollIntoView({ block: 'nearest' });
+  } catch {
+    if (ask !== asked) return;
+    note.textContent = 'つながりませんでした';
+    $('rank-again').hidden = false;
+  }
+}
+const setRanking = (on: boolean) => {
+  if (on === ranking || (on && (!home || naming || dressing))) return;
+  ranking = on;
+  (document.activeElement as HTMLElement | null)?.blur();
+  refresh();
+  if (on) void fillRanking();
+};
+$('show-ranking').addEventListener('click', () => setRanking(true));
+$('rank-close').addEventListener('click', () => setRanking(false));
+$('rank-again').addEventListener('click', () => void fillRanking());
 
 // 名前：最初に一度だけ聞く。結果の画面から、いつでも変えられる
 let name = loadName() ?? DEFAULT_NAME;
@@ -565,6 +626,7 @@ document.querySelector('#naming form')!.addEventListener('submit', (e) => {
   window.scrollTo(0, 0); // スマホのキーボードでずれた画面を戻す
   refresh();
   controls.reset();
+  void sendBest();
 });
 $('rename').addEventListener('click', askName);
 $('home-rename').addEventListener('click', askName);
@@ -592,6 +654,13 @@ function restart() {
   resize();
 }
 document.getElementById('again')!.addEventListener('click', restart);
+$('to-home').addEventListener('click', () => {
+  restart();
+  home = true;
+  sound.setScene('home');
+  camera.fov = 58;
+  refresh();
+});
 window.addEventListener('keydown', (e) => {
   // ゴールの瞬間に押していたスペースで、すぐ始まってしまわないようにする
   if (shown && e !== used && !naming && !dressing && !e.repeat && state.time > shownAt + 1 && (e.code === 'Space' || e.code === 'Enter')) {
@@ -611,11 +680,12 @@ function frame(now: number) {
   sound.hush(waiting);
   if (!waiting) keepSmooth(raw);
   draw(waiting ? 0 : Math.min(0.05, raw));
-  Object.assign(window, { __awv: { state, score, sound: sound.state, gate: course.gates[0], rail: course.rails[0], ratio, high: HIGH, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } });
+  Object.assign(window, { __awv: { state, score, sound: sound.state, song: sound.song, layers: sound.layers, gate: course.gates[0], rail: course.rails[0], ratio, high: HIGH, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } });
 }
 
 if (loadName() === null) askName();
 refresh();
+void sendBest();
 // 最初の1枚を描いて準備を済ませてから、滑り出す
 draw(0);
 document.getElementById('loading')!.remove();

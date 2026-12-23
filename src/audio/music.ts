@@ -4,6 +4,8 @@ export const BARS = 16;
 export const BEAT = 60 / BPM;
 export const LENGTH = BARS * 4 * BEAT; // ちょうど30秒
 export const RATE = 32000;
+const LEAD = LENGTH / 4; // 助走の4小節の長さ
+const FIRST = BARS - 4;
 
 /** 和音：低音と、上に重ねる4つの音（MIDIの番号） */
 export const CHORDS: { bass: number; notes: number[] }[] = [
@@ -43,6 +45,45 @@ export const MELODY: [number, number, number][][] = [
   [[0, 85, 1], [1, 83, 0.5], [1.5, 81, 0.5], [2, 79, 1], [3, 76, 1]],
   [[0, 74, 1], [1, 78, 0.5], [1.5, 81, 0.5], [2, 86, 2]],
   [[0, 81, 1], [1, 79, 0.5], [1.5, 76, 0.5], [2, 73, 1], [3, 76, 1]],
+];
+
+// ホーム画面の曲：ゆったりした3拍子のオルゴール。こちらもオリジナルで、ちょうど30秒
+export const HOME_BEAT = 60 / 96;
+export const HOME_CHORDS: { bass: number; notes: number[] }[] = [
+  { bass: 43, notes: [62, 67, 71] }, // G
+  { bass: 40, notes: [64, 67, 71] }, // Em
+  { bass: 36, notes: [64, 67, 72] }, // C
+  { bass: 38, notes: [62, 66, 69] }, // D
+  { bass: 35, notes: [62, 66, 71] }, // Bm
+  { bass: 40, notes: [64, 67, 71] }, // Em
+  { bass: 45, notes: [64, 69, 72] }, // Am
+  { bass: 38, notes: [66, 69, 72] }, // D7
+  { bass: 36, notes: [64, 67, 72] }, // C
+  { bass: 36, notes: [63, 67, 72] }, // Cm
+  { bass: 35, notes: [62, 67, 71] }, // G/B
+  { bass: 40, notes: [64, 68, 71] }, // E
+  { bass: 45, notes: [64, 69, 72] }, // Am
+  { bass: 38, notes: [66, 69, 72] }, // D7
+  { bass: 43, notes: [62, 67, 71] }, // G
+  { bass: 38, notes: [66, 69, 72] }, // D7
+];
+export const HOME_MELODY: [number, number, number][][] = [
+  [[0, 83, 1], [1, 86, 1], [2, 81, 1]],
+  [[0, 79, 2], [2, 76, 1]],
+  [[0, 84, 1], [1, 88, 1], [2, 83, 1]],
+  [[0, 81, 3]],
+  [[0, 86, 1], [1, 90, 1], [2, 83, 1]],
+  [[0, 88, 2], [2, 83, 1]],
+  [[0, 84, 1], [1, 81, 0.5], [1.5, 83, 0.5], [2, 84, 1]],
+  [[0, 86, 3]],
+  [[0, 88, 1.5], [1.5, 86, 0.5], [2, 84, 1]],
+  [[0, 87, 2], [2, 84, 1]],
+  [[0, 86, 1], [1, 83, 1], [2, 79, 1]],
+  [[0, 80, 2], [2, 83, 1]],
+  [[0, 81, 1], [1, 84, 1], [2, 88, 1]],
+  [[0, 86, 1], [1, 84, 1], [2, 78, 1]],
+  [[0, 79, 3]],
+  [[0, 81, 1], [1, 78, 1], [2, 74, 1]],
 ];
 
 export const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
@@ -93,12 +134,12 @@ export function bell(ctx: BaseAudioContext, out: AudioNode, midi: number, at: nu
   }
 }
 
-export type Layer = 'tune' | 'drums' | 'sparkle';
+export type Layer = 'home' | 'tune' | 'drums' | 'sparkle';
 
 /** 1つの層を、くり返しの継ぎ目が分からない1周分の音にする */
 export async function render(layer: Layer): Promise<AudioBuffer> {
-  // 2周分作り、余韻が重なった2周目だけを使う
-  const ctx = new OfflineAudioContext(2, LENGTH * 2 * RATE, RATE);
+  // 終わりの4小節を助走として先に鳴らし、その余韻が重なった1周だけを使う
+  const ctx = new OfflineAudioContext(2, (LENGTH + LEAD) * RATE, RATE);
   const out = ctx.createGain();
   out.connect(ctx.destination);
   const pan = (v: number, to: AudioNode = out) => {
@@ -130,7 +171,54 @@ export async function render(layer: Layer): Promise<AudioBuffer> {
     s.start(at);
   };
 
-  if (layer === 'tune') {
+  if (layer === 'home') {
+    const box = ctx.createGain();
+    box.connect(pan(0.12));
+    box.connect(echo);
+    const arp = pan(-0.3);
+    arp.connect(echo);
+    const pad = ctx.createBiquadFilter();
+    pad.frequency.value = 900;
+    pad.connect(out);
+    const jingle = sleighBell(ctx);
+    const bar3 = HOME_BEAT * 3;
+    for (let bar = FIRST; bar < BARS * 2; bar++) {
+      const start = (bar - FIRST) * bar3;
+      const { bass, notes } = HOME_CHORDS[bar % BARS]!;
+      for (const [b, m, len] of HOME_MELODY[bar % BARS]!) bell(ctx, box, m, start + b * HOME_BEAT, 0.2, 1.1 + len * 0.5);
+      // オルゴールの伴奏
+      for (let i = 0; i < 6; i++) bell(ctx, arp, notes[[0, 1, 2, 1, 2, 1][i]!]!, start + (i / 2) * HOME_BEAT, i ? 0.045 : 0.065, 0.9);
+      // 静かな弦と、やわらかい低音
+      for (const m of [bass + 12, ...notes])
+        for (const cents of [-6, 6]) {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = 'sawtooth';
+          o.frequency.value = hz(m);
+          o.detune.value = cents;
+          g.gain.setValueAtTime(0, start);
+          g.gain.linearRampToValueAtTime(0.017, start + 0.5);
+          g.gain.setValueAtTime(0.017, start + bar3 - 0.25);
+          g.gain.linearRampToValueAtTime(0, start + bar3 + 0.35);
+          o.connect(g).connect(pad);
+          o.start(start);
+          o.stop(start + bar3 + 0.4);
+        }
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.value = hz(bass);
+      g.gain.setValueAtTime(0, start);
+      g.gain.linearRampToValueAtTime(0.16, start + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, start + bar3 * 0.95);
+      o.connect(g).connect(out);
+      o.start(start);
+      o.stop(start + bar3);
+      // 遠くのそりの鈴
+      hit(jingle, start + HOME_BEAT, 0.03, arp, 0.94);
+      hit(jingle, start + HOME_BEAT * 2, 0.045, arp, 0.94);
+    }
+  } else if (layer === 'tune') {
     const mel = ctx.createGain();
     mel.connect(pan(0.1));
     mel.connect(echo);
@@ -142,8 +230,8 @@ export async function render(layer: Layer): Promise<AudioBuffer> {
     low.connect(out);
     const jingle = sleighBell(ctx);
     const jingles = pan(-0.25);
-    for (let bar = 0; bar < BARS * 2; bar++) {
-      const start = bar * 4 * BEAT;
+    for (let bar = FIRST; bar < BARS * 2; bar++) {
+      const start = (bar - FIRST) * 4 * BEAT;
       const { bass, notes } = CHORDS[bar % BARS]!;
       for (const [b, m, len] of MELODY[bar % BARS]!) {
         bell(ctx, mel, m, start + swing(b) * BEAT, 0.17, 0.7 + len * 0.4);
@@ -200,9 +288,9 @@ export async function render(layer: Layer): Promise<AudioBuffer> {
       s.connect(filter).connect(g).connect(out);
       s.start(at, 0, len);
     };
-    for (let bar = 0; bar < BARS * 2; bar++)
+    for (let bar = FIRST; bar < BARS * 2; bar++)
       for (let b = 0; b < 4; b++) {
-        const at = (bar * 4 + b) * BEAT;
+        const at = ((bar - FIRST) * 4 + b) * BEAT;
         const o = ctx.createOscillator();
         const g = ctx.createGain();
         o.frequency.setValueAtTime(135, at);
@@ -224,11 +312,11 @@ export async function render(layer: Layer): Promise<AudioBuffer> {
     const right = pan(0.45);
     left.connect(echo);
     right.connect(echo);
-    for (let bar = 0; bar < BARS * 2; bar++) {
+    for (let bar = FIRST; bar < BARS * 2; bar++) {
       const { notes } = CHORDS[bar % BARS]!;
       for (let i = 0; i < 8; i++) {
         const m = notes[[0, 2, 1, 3, 2, 3, 1, 2][i]!]! + 24;
-        bell(ctx, i % 2 ? right : left, m, (bar * 4 + swing(i / 2)) * BEAT, 0.055, 0.45);
+        bell(ctx, i % 2 ? right : left, m, ((bar - FIRST) * 4 + swing(i / 2)) * BEAT, 0.055, 0.45);
       }
     }
   }
@@ -236,6 +324,6 @@ export async function render(layer: Layer): Promise<AudioBuffer> {
   const all = await ctx.startRendering();
   const n = LENGTH * RATE;
   const loop = new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: RATE });
-  for (const c of [0, 1]) loop.copyToChannel(all.getChannelData(c).subarray(n), c);
+  for (const c of [0, 1]) loop.copyToChannel(all.getChannelData(c).subarray(LEAD * RATE), c);
   return loop;
 }

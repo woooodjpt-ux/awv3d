@@ -73,3 +73,24 @@ test('キーボードだけで、着せ替えて滑り始められる', async ({
   await expect(page.locator('#start')).toBeHidden();
   await page.waitForFunction(() => (window as any).__awv.state.time > 0.3);
 });
+
+test('ホームと滑っている間で曲が変わり、結果からホームへ戻れる', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const song = (s: string) => page.waitForFunction((x) => (window as any).__awv?.song === x, s, { timeout: 20_000 });
+  await page.goto('./');
+  await page.touchscreen.tap(200, 200);
+  await song('home');
+  await ready(page);
+  await song('ride');
+  await page.waitForFunction(() => (window as any).__awv.layers === 3); // 太鼓と鐘も、あとから加わる
+  await page.evaluate(() => Object.assign((window as any).__awv.state, { x: 0, d: 3390, y: -1e4, heading: 0, speed: 20 }));
+  await page.locator('#to-home').tap();
+  await expect(page.locator('#start')).toBeVisible();
+  await expect(page.locator('#result')).toBeHidden();
+  await song('home');
+  expect(await page.evaluate(() => (window as any).__awv.state.d)).toBe(0);
+  await ready(page);
+  await song('ride');
+  expect(errors).toEqual([]);
+});

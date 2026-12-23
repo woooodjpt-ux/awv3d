@@ -69,7 +69,21 @@
       #home-best { color: #ffd75e; min-height: 1.4em; }
       #home #start { margin: 12px 0 16px; padding: 16px 64px; font-size: 24px; border-radius: 40px; }
       #home > div > div { display: flex; justify-content: center; gap: 12px; }
-      #home .sub { padding: 11px 20px; font-size: 15px; background: rgba(12,26,46,.6); }
+      #home .sub { padding: 11px 16px; font-size: 14px; white-space: nowrap; background: rgba(12,26,46,.6); }
+      #ranking { background: none; justify-content: flex-end; align-items: center; }
+      #board { box-sizing: border-box; display: flex; flex-direction: column; width: min(50%, 430px); height: min(88%, 520px); margin-right: max(16px, env(safe-area-inset-right)); padding: 14px 18px; border-radius: 20px; background: rgba(12,26,46,.72); text-align: center; }
+      #board h2 { margin: 0 0 8px; font-size: 20px; letter-spacing: .1em; }
+      #rank-note { margin: auto; font-size: 15px; font-weight: 700; line-height: 1.7; }
+      #rank-note:empty, #my-rank:empty { display: none; }
+      #ranks { flex: 1; min-height: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; }
+      #ranks:empty { display: none; }
+      #ranks li, #my-rank { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; padding: 7px 10px; border-bottom: 1px solid rgba(255,255,255,.16); font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+      #ranks .place, #my-rank .place { text-align: left; opacity: .8; }
+      #ranks .who, #my-rank .who { overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+      #ranks .top { color: #ffd75e; }
+      #ranks .me, #my-rank { border-radius: 10px; background: rgba(232,98,44,.55); }
+      #board .row { display: flex; justify-content: center; gap: 12px; margin-top: 10px; }
+      #board button { padding: 10px 26px; font-size: 15px; }
       #dress { background: none; justify-content: flex-end; align-items: center; }
       #closet { box-sizing: border-box; width: min(50%, 430px); margin-right: max(16px, env(safe-area-inset-right)); padding: 14px 18px; border-radius: 20px; background: rgba(12,26,46,.62); text-align: center; }
       .rack { display: grid; grid-template-columns: auto auto; justify-content: space-between; margin-bottom: 9px; font-size: 13px; font-weight: 700; }
@@ -111,15 +125,16 @@
           <tr><td>一番の技</td><td id="p-best-n"></td><td id="p-best"></td></tr>
         </table>
       </div>
-      <div id="buttons"><button id="rename" class="sub">名前を変える</button><button id="rewear" class="sub">着せ替え</button><button id="again">もう一度滑る</button></div>
+      <div id="buttons"><button id="to-home" class="sub">ホーム</button><button id="rename" class="sub">名前を変える</button><button id="rewear" class="sub">着せ替え</button><button id="again">もう一度滑る</button></div>
     </div>
     <div id="home" class="panel"><div>
       <h1>AWV 3D</h1>
       <p id="rider-name"></p>
       <p id="home-best"></p>
       <button id="start">滑る</button>
-      <div><button id="wear" class="sub">着せ替え</button><button id="home-rename" class="sub">名前を変える</button></div>
+      <div><button id="show-ranking" class="sub">ランキング</button><button id="wear" class="sub">着せ替え</button><button id="home-rename" class="sub">名前を変える</button></div>
     </div></div>
+    <div id="ranking" class="panel"><div id="board"><h2>ランキング</h2><p id="rank-note"></p><ol id="ranks"></ol><div id="my-rank"></div><div class="row"><button id="rank-again" class="sub">もう一度</button><button id="rank-close">閉じる</button></div></div></div>
     <div id="dress" class="panel"><div id="closet"><div id="racks"></div><button id="dressed">決定</button></div></div>
     <div id="naming" class="panel"><form><label for="name">名前を決めよう</label><input id="name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" /><button>決定</button></form></div>
     <div id="loading">雪山を準備中…</div>

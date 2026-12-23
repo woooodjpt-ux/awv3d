@@ -10,7 +10,7 @@
 
 ## 変えてはいけないこと
 - 横画面のみ。左スティックと右ボタン
-- 保存キー awv3d_best、awv3d_name、awv3d_sound、awv3d_look（変えると保存したデータが消える）
+- 保存キー awv3d_best、awv3d_name、awv3d_sound、awv3d_look、awv3d_id、awv3d_sent（変えると保存したデータが消える）
 - 素材は CC0 だけ。CREDITS.md に記録する。既存のゲームやアニメのキャラ・名前・見た目をまねない
 - 計算（src/game/）は描画から切り離し、画面なしで動かせる状態を保つ
 
