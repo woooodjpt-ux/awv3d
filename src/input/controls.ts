@@ -35,6 +35,7 @@ export function createControls(): { read(): Input; reset(): void } {
   };
 
   window.addEventListener('pointerdown', (e) => {
+    if ((e.target as Element).closest?.('.panel')) return;
     const action = (e.target as Element).closest?.('.act')?.id as Action | undefined;
     if (action) {
       held.set(e.pointerId, action);
@@ -73,6 +74,7 @@ export function createControls(): { read(): Input; reset(): void } {
   window.addEventListener('contextmenu', (e) => e.preventDefault());
   // 文字ではなくキーの場所で見る（日本語入力のままでも動く）
   window.addEventListener('keydown', (e) => {
+    if (e.target instanceof HTMLInputElement) return; // 名前の入力中
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     keys.add(e.code);

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { CONFIG } from './game/config.ts';
+import { createScore, total, track } from './game/scoring.ts';
 import { createState, step } from './game/sim.ts';
+import { cleanName, DEFAULT_NAME, loadBest, loadName, saveBest, saveName } from './game/storage.ts';
 import { baseAt, heightAt } from './game/terrain.ts';
 import { createControls } from './input/controls.ts';
 import { createCloudSea, createSky, installHaze, SUN } from './view/atmosphere.ts';
@@ -61,6 +63,7 @@ const dust = createDust(scene, pointScale);
 const trail = createTrail(scene);
 const controls = createControls();
 const state = createState();
+const score = createScore();
 const post = createPost(renderer);
 
 const speedEl = document.getElementById('speed')!;
@@ -142,6 +145,7 @@ function draw(dt: number) {
   acc += dt;
   while (acc >= STEP) {
     step(state, input, STEP);
+    track(score, state, STEP);
     acc -= STEP;
   }
   // 計算の1コマより細かい動きをならして、かくつきをなくす
@@ -284,6 +288,7 @@ function draw(dt: number) {
   obstacles.update(ad);
   gates.update(ax, ad, at.y - floor, dt);
   showGates();
+  showScore();
   mountains.position.set(camera.position.x, camera.position.y, camera.position.z);
   clouds.mesh.position.set(camera.position.x, camera.position.y + CLOUDS, camera.position.z);
   clouds.offset.value.set(camera.position.x, camera.position.z);
@@ -303,7 +308,7 @@ function draw(dt: number) {
 
   speedEl.textContent = `${Math.round(state.speed * 3.6)} km/h`;
   distEl.textContent = state.finish ? '' : `ゴールまで ${Math.max(0, Math.ceil(CONFIG.goal - state.d))} m`;
-  if (state.finish && !shown) showResult();
+  if (score.done && !shown) showResult();
   jumpEl.style.setProperty('--charge', state.charge.toFixed(3));
   document.body.classList.toggle('air', state.air);
   if (left && !keyboard) hint.style.opacity = '0';
@@ -311,6 +316,7 @@ function draw(dt: number) {
   post.render(scene, camera, dt, t);
 }
 
+const plus = (n: number) => `＋${n.toLocaleString()}`;
 const gatesEl = document.getElementById('gates')!;
 let gateSeen = 0;
 let gateUntil = 0;
@@ -323,7 +329,7 @@ function showGates() {
     if (g) {
       const end = g.n === CONFIG.gates - 1;
       const perfect = end && state.passed === CONFIG.gates;
-      gatesEl.textContent = perfect ? `パーフェクト！ ${state.passed} / ${CONFIG.gates}` : `${state.gateOk ? '旗門' : 'ミス'} ${state.passed} / ${CONFIG.gates}`;
+      gatesEl.textContent = perfect ? `パーフェクト！ ${state.passed} / ${CONFIG.gates}　${plus(score.gateGain)}` : `${state.gateOk ? '旗門' : 'ミス'} ${state.passed} / ${CONFIG.gates}${state.gateOk ? `　${plus(score.gateGain)}` : ''}`;
       gatesEl.className = `show${perfect ? ' perfect' : state.gateOk ? '' : ' miss'}`;
       gateUntil = state.time + (end ? 2.6 : 2);
     }
@@ -342,19 +348,97 @@ function showGates() {
   }
 }
 
+const $ = (id: string) => document.getElementById(id)!;
+const pointsEl = $('points');
+const multEl = $('mult');
+const trickEl = $('trick');
+let tricksSeen = 0;
+let fallsSeen = 0;
+/** 真ん中に大きく出す知らせ */
+function announce(title: string, sub: string, bad = false) {
+  trickEl.querySelector('b')!.textContent = title;
+  trickEl.querySelector('span')!.textContent = sub;
+  trickEl.className = '';
+  void trickEl.offsetWidth; // 続けて決めても、動きを最初からやり直す
+  trickEl.className = bad ? 'show bad' : 'show';
+}
+function showScore() {
+  pointsEl.textContent = total(score).toLocaleString();
+  multEl.classList.toggle('show', score.mult > 1);
+  if (score.mult > 1) {
+    multEl.firstElementChild!.textContent = `×${score.mult}`;
+    multEl.style.setProperty('--left', (1 - score.hold / CONFIG.score.holdTime).toFixed(3));
+  }
+  if (score.trickCount !== tricksSeen) {
+    tricksSeen = score.trickCount;
+    const t = score.trick!;
+    announce(t.name, `${plus(t.points)}${t.mult > 1 ? `（×${t.mult}）` : ''}`);
+  }
+  if (score.falls !== fallsSeen) {
+    fallsSeen = score.falls;
+    if (score.lost > 1) announce('倍率が1倍に戻った', '', true);
+  }
+}
+
 let shown = false;
-const result = document.getElementById('result')!;
+let shownAt = 0;
+const result = $('result');
 const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}`;
 function showResult() {
   shown = true;
-  document.getElementById('time')!.textContent = clock(state.finish);
+  shownAt = state.time;
+  const sum = total(score);
+  const old = loadBest();
+  const isNew = sum > old;
+  if (isNew) saveBest(sum);
+  const put = (id: string, text: string) => ($(id).textContent = text);
+  put('who', name);
+  put('total', sum.toLocaleString());
+  put('best', !isNew ? `自己ベスト ${old.toLocaleString()}` : old ? `自己ベスト更新！（前は ${old.toLocaleString()}）` : 'はじめての記録！');
+  $('best').className = isNew ? 'new' : '';
+  put('p-distance-n', `${CONFIG.goal} m`);
+  put('p-distance', score.distance.toLocaleString());
+  put('p-tricks-n', `${score.trickCount} 回`);
+  put('p-tricks', score.tricks.toLocaleString());
+  put('p-gates-n', `${state.gatesPassed} / ${course.gates.length}`);
+  put('p-gates', score.gates.toLocaleString());
+  put('time', clock(state.finish));
+  put('p-time', score.time.toLocaleString());
+  put('p-best-n', score.best?.name ?? 'なし');
+  put('p-best', score.best ? `（${score.best.points.toLocaleString()}）` : '');
   result.classList.add('show');
   document.body.classList.add('done');
 }
 
+// 名前：最初に一度だけ聞く。結果の画面から、いつでも変えられる
+let name = loadName() ?? DEFAULT_NAME;
+let naming = false;
+const nameBox = $('name') as HTMLInputElement;
+function askName() {
+  naming = true;
+  nameBox.value = name;
+  $('naming').classList.add('show');
+  if (keyboard) nameBox.select();
+}
+document.querySelector('#naming form')!.addEventListener('submit', (e) => {
+  e.preventDefault();
+  saveName(nameBox.value);
+  name = cleanName(nameBox.value);
+  naming = false;
+  nameBox.blur();
+  window.scrollTo(0, 0); // スマホのキーボードでずれた画面を戻す
+  $('who').textContent = name;
+  $('naming').classList.remove('show');
+  controls.reset();
+});
+$('rename').addEventListener('click', askName);
+
 /** 最初の場所に戻って、もう一度滑る */
 function restart() {
   Object.assign(state, createState());
+  Object.assign(score, createScore());
+  tricksSeen = fallsSeen = 0;
+  trickEl.className = '';
   gateSeen = gateUntil = 0;
   gateTold = -1;
   gatesEl.className = '';
@@ -374,7 +458,7 @@ function restart() {
 document.getElementById('again')!.addEventListener('click', restart);
 window.addEventListener('keydown', (e) => {
   // ゴールの瞬間に押していたスペースで、すぐ始まってしまわないようにする
-  if (shown && !e.repeat && state.time > state.finish + 1 && (e.code === 'Space' || e.code === 'Enter')) {
+  if (shown && !naming && !e.repeat && state.time > shownAt + 1 && (e.code === 'Space' || e.code === 'Enter')) {
     e.preventDefault();
     restart();
   }
@@ -385,11 +469,13 @@ function frame(now: number) {
   const raw = (now - last) / 1000;
   last = now;
   if (portrait.matches || document.hidden) return controls.reset();
-  keepSmooth(raw);
-  draw(Math.min(0.05, raw));
-  Object.assign(window, { __awv: { state, gate: course.gates[0], ratio, high: HIGH, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } });
+  // 名前を決めている間は、止めて待つ
+  if (!naming) keepSmooth(raw);
+  draw(naming ? 0 : Math.min(0.05, raw));
+  Object.assign(window, { __awv: { state, score, gate: course.gates[0], ratio, high: HIGH, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } });
 }
 
+if (loadName() === null) askName();
 // 最初の1枚を描いて準備を済ませてから、滑り出す
 draw(0);
 document.getElementById('loading')!.remove();

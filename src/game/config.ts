@@ -51,4 +51,20 @@ export const CONFIG = {
   pisteHalfWidth: 22, // コースの幅の半分
   maxX: 27, // これより外へは出られない
   seed: 1,
+  // 点
+  score: {
+    spins: [0, 100, 300, 600, 1000], // 半回転の数ごとの点（0、半回転、1回転、1回転半、2回転）
+    spinMore: 500, // 2回転を超えた、半回転ごとの点
+    grab: 100,
+    grabSecond: 200, // つかんでいた1秒ごとの点
+    grabMin: 0.15, // これより短いグラブは数えない（秒）
+    combo: 1.5, // 回転しながらグラブ
+    gate: 50,
+    gatePerfect: 500, // 1区間を全部通ったとき
+    multStep: 0.5,
+    multMax: 5,
+    holdTime: 10, // これだけ何も決めないと、倍率が1段下がる（秒）
+    parTime: 150, // これより早くゴールすると点が入る（秒）
+    second: 30, // 1秒早いごとの点
+  },
 } as const;

@@ -34,7 +34,7 @@ test('旗門を通ると数が出る', async ({ page }) => {
   await page.goto('./');
   await ready(page);
   await page.evaluate(() => Object.assign((window as any).__awv.state, { x: (window as any).__awv.gate.x, d: (window as any).__awv.gate.d - 8, y: -1e4, heading: 0, speed: 18 }));
-  await expect(page.locator('#gates')).toHaveText('旗門 1 / 8');
+  await expect(page.locator('#gates')).toHaveText(/^旗門 1 \/ 8\s*＋50$/);
 });
 
 test.describe('パソコン', () => {

@@ -13,6 +13,8 @@ export default defineConfig({
     deviceScaleFactor: 2,
     isMobile: true,
     hasTouch: true,
+    // 名前は決めてある状態から始める（決める画面は score.spec.ts で確かめる）
+    storageState: { cookies: [], origins: [{ origin: 'http://localhost:4174', localStorage: [{ name: 'awv3d_name', value: 'テスト' }] }] },
     launchOptions: { args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu'] },
   },
   webServer: {

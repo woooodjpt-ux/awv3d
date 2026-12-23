@@ -26,6 +26,8 @@ export interface State {
   late: boolean; // 着地寸前に入った
   reckless: boolean; // 着地寸前まで回し続け、そのままだと板が横向きで着く。もう助けない
   grab: boolean;
+  from: number; // 跳び出したときの spin
+  grabTime: number; // このジャンプで板をつかんでいた秒数
   crash: number; // 転んでいる残り時間。0 なら転んでいない
   impact: number; // 最後の着地の強さ（m/秒）
   hit: number; // 転んだ瞬間の速さ（m/秒）
@@ -39,7 +41,7 @@ export interface State {
 
 export const createState = (): State => ({
   x: 0, d: 0, y: heightAt(0, 0), heading: 0, speed: CONFIG.startSpeed, time: 0,
-  air: false, vy: 0, charge: 0, spin: 0, spinV: 0, spinDir: 1, late: false, reckless: false, grab: false, crash: 0, impact: 0, hit: 0, climb: 0, finish: 0, gate: 0, passed: 0, gatesPassed: 0, gateOk: false,
+  air: false, vy: 0, charge: 0, spin: 0, spinV: 0, spinDir: 1, late: false, reckless: false, grab: false, from: 0, grabTime: 0, crash: 0, impact: 0, hit: 0, climb: 0, finish: 0, gate: 0, passed: 0, gatesPassed: 0, gateOk: false,
 });
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -115,6 +117,7 @@ function fly(s: State, input: Input, dt: number): void {
     s.spin += clamp(settle(s.spin) - s.spin, -pull, pull);
   }
   s.grab = input.grab;
+  if (s.grab) s.grabTime += dt;
   s.vy -= CONFIG.airGravity * dt;
   s.y += s.vy * dt;
   move(s, dt);
@@ -181,6 +184,8 @@ function leap(s: State, kicker: boolean): void {
   s.charge = 0;
   s.air = true;
   s.late = s.reckless = false;
+  s.from = s.spin;
+  s.grabTime = 0;
 }
 
 function tumble(s: State, dt: number): void {

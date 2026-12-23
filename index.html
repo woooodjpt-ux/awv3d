@@ -31,11 +31,40 @@
       #gates.show { opacity: 1; }
       #gates.miss { color: #ffc2b0; }
       #gates.perfect { color: #ffd75e; }
-      #result { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #fff; text-shadow: 0 2px 10px rgba(0,20,50,.75); background: rgba(12,26,46,.28); }
-      #result.show { display: flex; }
-      #result b { font-size: 46px; letter-spacing: .12em; }
-      #result span { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
-      #again { margin-top: 10px; padding: 14px 34px; border: 0; border-radius: 30px; background: #e8622c; color: #fff; font: inherit; font-size: 18px; font-weight: 700; }
+      #score { position: fixed; top: max(10px, env(safe-area-inset-top)); left: max(24px, env(safe-area-inset-left)); color: #fff; font-weight: 800; text-shadow: 0 1px 4px rgba(0,30,60,.7); font-variant-numeric: tabular-nums; pointer-events: none; }
+      #points { font-size: 30px; }
+      #mult { display: inline-block; font-size: 20px; color: #ffd75e; opacity: 0; transition: opacity .3s; }
+      #mult.show { opacity: 1; }
+      #mult i { display: block; height: 4px; margin-top: 3px; width: 74px; border-radius: 2px; background: #ffd75e; transform-origin: left; transform: scaleX(var(--left, 1)); }
+      #trick { position: fixed; top: 23%; left: 0; right: 0; text-align: center; color: #fff; font-weight: 800; text-shadow: 0 2px 10px rgba(0,20,50,.85); pointer-events: none; opacity: 0; }
+      #trick b { display: block; font-size: 30px; letter-spacing: .06em; }
+      #trick span { font-size: 24px; color: #ffd75e; font-variant-numeric: tabular-nums; }
+      #trick.show { animation: pop 1.7s ease-out both; }
+      #trick.bad b { font-size: 22px; color: #ffc2b0; }
+      @keyframes pop { 0% { opacity: 0; transform: scale(.7); } 10% { opacity: 1; transform: scale(1.08); } 18% { transform: scale(1); } 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-14px); } }
+      .panel { position: fixed; inset: 0; display: none; color: #fff; text-shadow: 0 2px 10px rgba(0,20,50,.75); background: rgba(12,26,46,.5); }
+      .panel.show { display: flex; }
+      .panel button { padding: 12px 30px; border: 0; border-radius: 30px; background: #e8622c; color: #fff; font: inherit; font-size: 17px; font-weight: 700; }
+      .panel button.sub { background: rgba(255,255,255,.2); }
+      #result { flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+      #sheet { display: flex; align-items: center; gap: 44px; }
+      #big { text-align: center; }
+      #big h1 { margin: 0; font-size: 26px; letter-spacing: .14em; }
+      #who { font-size: 16px; opacity: .9; }
+      #total { font-size: 54px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+      #best { font-size: 16px; font-weight: 700; }
+      #best.new { color: #ffd75e; font-size: 20px; animation: glow 1s ease-in-out infinite alternate; }
+      @keyframes glow { from { transform: scale(1); } to { transform: scale(1.09); text-shadow: 0 0 18px rgba(255,215,94,.9); } }
+      #parts { border-collapse: collapse; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+      #parts td { padding: 5px 0 5px 18px; border-bottom: 1px solid rgba(255,255,255,.22); }
+      #parts td:first-child { padding-left: 0; }
+      #parts td:last-child { text-align: right; font-weight: 800; }
+      #buttons { display: flex; gap: 14px; }
+      /* スマホのキーボードに隠れないように、上に寄せる */
+      #naming { z-index: 2; justify-content: center; align-items: flex-start; padding-top: max(26px, env(safe-area-inset-top)); }
+      #naming form { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; max-width: 460px; }
+      #naming label { width: 100%; text-align: center; font-size: 18px; font-weight: 700; }
+      #naming input { width: 210px; padding: 10px 16px; border: 2px solid rgba(255,255,255,.8); border-radius: 14px; background: rgba(12,26,46,.65); color: #fff; font: inherit; font-size: 20px; font-weight: 700; text-align: center; -webkit-user-select: text; user-select: text; }
       .done .act { display: none; }
       #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #16243a; color: #f4e6d4; font-size: 18px; letter-spacing: .1em; }
     </style>
@@ -49,7 +78,22 @@
     <div id="grab" class="act">グラブ</div>
     <div id="jump" class="act">ジャンプ</div>
     <div id="gates"></div>
-    <div id="result"><b>GOAL!</b><span id="time"></span><button id="again">もう一度滑る</button></div>
+    <div id="score"><div id="points">0</div><div id="mult"><span></span><i></i></div></div>
+    <div id="trick"><b></b><span></span></div>
+    <div id="result" class="panel">
+      <div id="sheet">
+        <div id="big"><h1>GOAL!</h1><div id="who"></div><div id="total"></div><div id="best"></div></div>
+        <table id="parts">
+          <tr><td>滑った距離</td><td id="p-distance-n"></td><td id="p-distance"></td></tr>
+          <tr><td>技</td><td id="p-tricks-n"></td><td id="p-tricks"></td></tr>
+          <tr><td>旗門</td><td id="p-gates-n"></td><td id="p-gates"></td></tr>
+          <tr><td>タイム</td><td id="time"></td><td id="p-time"></td></tr>
+          <tr><td>一番の技</td><td id="p-best-n"></td><td id="p-best"></td></tr>
+        </table>
+      </div>
+      <div id="buttons"><button id="rename" class="sub">名前を変える</button><button id="again">もう一度滑る</button></div>
+    </div>
+    <div id="naming" class="panel"><form><label for="name">名前を決めよう</label><input id="name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" /><button>決定</button></form></div>
     <div id="loading">雪山を準備中…</div>
     <div id="rotate">📱↻<br />スマホを横にしてね</div>
     <script type="module" src="/src/main.ts"></script>
