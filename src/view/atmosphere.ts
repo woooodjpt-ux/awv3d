@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { Q } from './quality.ts';
-
-// 朝日の向き。進む先の左前、低い位置
-export const SUN = new THREE.Vector3(-0.44, 0.215, -0.87).normalize();
-const v3 = (v: THREE.Vector3) => `vec3(${v.x.toFixed(5)}, ${v.y.toFixed(5)}, ${v.z.toFixed(5)})`;
+import { NIGHT, SUN_GLSL, THEME } from './theme.ts';
 
 export const NOISE_GLSL = /* glsl */ `
 float h21(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -16,8 +13,8 @@ float fbm(vec2 p){ float a = .5, s = 0.; for(int i=0;i<6;i++){ s += a*vn(p); p =
 /** 遠くほど空気でかすむ。太陽の方は暖かい色、反対側は青くなる */
 export const HAZE_GLSL = /* glsl */ `
 vec3 hazeColor(vec3 dir){
-  float s = max(dot(dir, ${v3(SUN)}), 0.);
-  return mix(vec3(.36,.50,.76), vec3(1.02,.68,.44), pow(s, 3.) * .72) + vec3(1.5,.85,.4) * pow(s, 24.) * .55;
+  float s = max(dot(dir, ${SUN_GLSL}), 0.);
+  return ${THEME.haze};
 }
 float hazeAmount(float dist){ return 1. - exp(-pow(dist * .00034, .95)); }
 `;
@@ -34,6 +31,50 @@ export function installHaze(scene: THREE.Scene): void {
   #endif`;
 }
 
+// 夜空：天の川と、月のまわりのうす明かり
+const NIGHT_SKY = /* glsl */ `
+vec3 nightSky(vec3 d){
+  float y = max(d.y, 0.), s = max(dot(d, SUN), 0.);
+  vec3 col = mix(vec3(.030,.052,.110), vec3(.006,.011,.032), pow(y, .55));
+  vec3 across = normalize(vec3(.55, .42, .72));
+  float b = dot(d, across);
+  vec3 along = normalize(cross(across, vec3(0., 1., 0.))), up = cross(along, across);
+  vec2 p = vec2(dot(d, along), dot(d, up)) * 3.4 + b * vec2(1.6, 4.2);
+  float cloud = fbm(p * 2.1 + 4.) * .75 + fbm(p * 6.3 + 9.) * .35;
+  float band = exp(-b * b * 22.);
+  float dark = smoothstep(.42, .62, fbm(p * 3.1 + 21.)) * exp(-b * b * 120.);
+  col += mix(vec3(.050,.060,.105), vec3(.115,.088,.092), smoothstep(.3, .7, cloud)) * band * cloud * (1. - dark * .8) * 1.15;
+  col += vec3(.16,.20,.30) * pow(s, 60.) * .8 + vec3(.10,.13,.20) * pow(s, 9.) * .35;
+  float c = smoothstep(.52, .86, fbm(d.xz / (d.y + .16) * vec2(.9, 1.3) + 2.3));
+  col = mix(col, vec3(.030,.040,.066) + vec3(.22,.27,.38) * pow(s, 12.), c * .55 * smoothstep(.02, .2, d.y));
+  if (d.y < .0) return mix(hazeColor(d), vec3(.055,.070,.115), smoothstep(0., .35, -d.y));
+  return mix(col, hazeColor(d), exp(-y * 11.));
+}`;
+// 星と月は、にじまないように毎回じかに描く
+const STARS = /* glsl */ `
+float h31(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+vec3 starLayer(vec3 d, float n, float few, float size){
+  vec3 p = d * n, i = floor(p), f = fract(p) - .5;
+  float h = h31(i);
+  if (h < few) return vec3(0.);
+  vec3 o = (vec3(h31(i + 11.), h31(i + 23.), h31(i + 37.)) - .5) * .6;
+  float b = h31(i + 5.);
+  return mix(vec3(.75,.86,1.2), vec3(1.2,.95,.72), h31(i + 51.)) * smoothstep(size, 0., length(f - o)) * (.25 + 2.2 * b * b * b);
+}
+vec3 stars(vec3 d){
+  vec3 m = ${SUN_GLSL};
+  float s = dot(d, m);
+  float disc = smoothstep(.99962, .99970, s);
+  vec3 u = normalize(cross(m, vec3(0.,1.,0.))), v = cross(u, m);
+  vec2 q = vec2(dot(d, u), dot(d, v)) * 38.;
+  float sea = smoothstep(.1, .5, sin(q.x * 3.1 + 1.) * sin(q.y * 3.7 + .4) + sin(q.x * 6.3 + q.y * 4.1) * .35);
+  vec3 sky = (starLayer(d, 95., .955, .13) * 1.3 + starLayer(d, 210., .965, .24) * .55) * smoothstep(.02, .22, d.y);
+  return sky * (1. - disc) + vec3(4.6, 4.7, 4.5) * (1. - sea * .45) * disc;
+}`;
+// 夜の雲海：月明かりの雲と、すき間からもれる町の明かり
+const NIGHT_CLOUD = `mix(vec3(.014,.021,.042), vec3(.110,.140,.215), shade) + vec3(.09,.12,.19) * back * shade
+            + vec3(.62,.33,.12) * smoothstep(.50, .74, vn(p * 1.7 + 8.)) * smoothstep(.62, .40, h) * (.35 + .65 * vn(p * 46.))`;
+
 const QUAD_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1., 1.); }';
 
 /** 空と雲を最初に1回だけ描いておき、あとは貼るだけにする */
@@ -46,14 +87,16 @@ export function createSky(renderer: THREE.WebGLRenderer, scene: THREE.Scene): TH
       vertexShader: QUAD_VERT,
       fragmentShader: /* glsl */ `
         varying vec2 vUv; ${NOISE_GLSL} ${HAZE_GLSL}
-        const vec3 SUN = ${v3(SUN)};
+        const vec3 SUN = ${SUN_GLSL};
         float cover(vec2 p){ 
           vec2 w = vec2(fbm(p*.7+3.), fbm(p*.7+11.)) - .5;
           return smoothstep(.47, .80, fbm(p + w*1.4) + .10*vn(p*.35));
         }
+        ${NIGHT ? NIGHT_SKY : ''}
         void main(){
           float az = (vUv.x - .5) * 6.2831853, el = (vUv.y - .5) * 3.1415927;
           vec3 d = vec3(cos(el)*cos(az), sin(el), cos(el)*sin(az));
+          ${NIGHT ? 'gl_FragColor = vec4(nightSky(d), 1.); return;' : ''}
           float s = max(dot(d, SUN), 0.);
           float y = max(d.y, 0.);
           vec3 col = mix(vec3(.40,.56,.82), vec3(.055,.15,.40), pow(y, .5));
@@ -83,7 +126,7 @@ export function createSky(renderer: THREE.WebGLRenderer, scene: THREE.Scene): TH
   renderer.setRenderTarget(null);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromEquirectangular(rt.texture).texture;
-  scene.environmentIntensity = 0.85;
+  scene.environmentIntensity = THEME.ambient;
   pmrem.dispose();
 
   const sky = new THREE.Mesh(
@@ -92,13 +135,13 @@ export function createSky(renderer: THREE.WebGLRenderer, scene: THREE.Scene): TH
       uniforms: { map: { value: rt.texture } },
       vertexShader: /* glsl */ `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = p.xyww; }`,
       fragmentShader: /* glsl */ `
-        varying vec3 vDir; uniform sampler2D map;
+        varying vec3 vDir; uniform sampler2D map; ${NIGHT ? STARS : ''}
         void main(){
           vec3 d = normalize(vDir);
           vec2 uv = vec2(atan(d.z, d.x) / 6.2831853 + .5, asin(clamp(d.y,-1.,1.)) / 3.1415927 + .5);
           vec3 c = textureLod(map, uv, 0.).rgb;
-          float s = dot(d, ${v3(SUN)});
-          c += vec3(60.,42.,24.) * smoothstep(.99965, .99985, s);
+          ${NIGHT ? 'c += stars(d);' : `float s = dot(d, ${SUN_GLSL});
+          c += vec3(60.,42.,24.) * smoothstep(.99965, .99985, s);`}
           gl_FragColor = vec4(c, 1.);
         }`,
       side: THREE.BackSide,
@@ -130,11 +173,11 @@ export function createCloudSea(scene: THREE.Scene, level: number): { mesh: THREE
         void main(){
           vec2 p = (vP.xz + offset) / 620. + time * .003;
           float h = H(p);
-          vec2 s = normalize(${v3(SUN)}.xz);
+          vec2 s = normalize(${SUN_GLSL}.xz);
           float shade = clamp((h - H(p + s*.10)) * 3.2 + .5, 0., 1.);
           vec3 dir = normalize(vRel);
           float back = pow(max(dot(normalize(vec3(dir.x,0.,dir.z)), vec3(s.x,0.,s.y)), 0.), 4.);
-          vec3 c = mix(vec3(.30,.38,.56), vec3(1.15,.90,.72), shade) + vec3(1.1,.6,.28) * back * shade * .6;
+          vec3 c = ${NIGHT ? NIGHT_CLOUD : 'mix(vec3(.30,.38,.56), vec3(1.15,.90,.72), shade) + vec3(1.1,.6,.28) * back * shade * .6'};
           c = mix(c, hazeColor(dir), hazeAmount(length(vRel)) * .85);
           float a = smoothstep(150., 700., length(vP.xz)) * smoothstep(.22, .42, h + .12);
           gl_FragColor = vec4(c, a);

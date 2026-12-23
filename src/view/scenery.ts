@@ -3,9 +3,11 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { CONFIG } from '../game/config.ts';
 import { hash, valueNoise } from '../game/noise.ts';
 import { baseAt } from '../game/terrain.ts';
-import { NOISE_GLSL, SUN } from './atmosphere.ts';
+import { NOISE_GLSL } from './atmosphere.ts';
 import type { Kinds } from './course.ts';
+import { createFairyLights } from './lamps.ts';
 import { Q } from './quality.ts';
+import { NIGHT, SUN, SUN_GLSL, THEME } from './theme.ts';
 
 /** 雪をかぶった針葉樹の枝を1本、絵として描く */
 function branchTexture(): THREE.CanvasTexture {
@@ -117,8 +119,6 @@ function treeGeometry(seed: number): THREE.BufferGeometry {
   return mergeGeometries([geo, trunk]);
 }
 
-const SUN_G = `vec3(${SUN.x.toFixed(4)}, ${SUN.y.toFixed(4)}, ${SUN.z.toFixed(4)})`;
-
 // カメラのすぐ近くは細かい点で透かし、ぶつかったときに滑る人が隠れないようにする
 const NEAR_FADE = /* glsl */ `#include <clipping_planes_fragment>
   if (smoothstep(2.4, 5.2, length(vViewPosition)) < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard;`;
@@ -133,8 +133,8 @@ function foliageMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
       .replace(
         '#include <opaque_fragment>',
         `vec3 dW = normalize(transpose(mat3(viewMatrix)) * -vViewPosition);
-         float thru = pow(max(dot(dW, ${SUN_G}), 0.), 4.);
-         outgoingLight += diffuseColor.rgb * vec3(1.5, .95, .5) * thru * .9;
+         float thru = pow(max(dot(dW, ${SUN_GLSL}), 0.), 4.);
+         outgoingLight += diffuseColor.rgb * ${THEME.leaf} * thru * .9;
          #include <opaque_fragment>`,
       );
   };
@@ -180,6 +180,7 @@ export function createTrees(renderer: THREE.WebGLRenderer, scene: THREE.Scene): 
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     scene.add(mesh);
+    createFairyLights(scene, mesh, 0.4);
     const spacing = (NEAR + 45) / n;
     const move = recycler(n, spacing, 45, (slot, row) => {
       const t = treeSpot(row, spacing, 100 + k, 34);
@@ -198,7 +199,7 @@ export function createTrees(renderer: THREE.WebGLRenderer, scene: THREE.Scene): 
   stage.environment = scene.environment;
   const flat = new THREE.MeshStandardMaterial({ map: mat.map, alphaTest: 0.3, roughness: 1, side: THREE.DoubleSide });
   stage.add(new THREE.Mesh(kinds[0], flat));
-  const key = new THREE.DirectionalLight(0xffc890, 2.2);
+  const key = new THREE.DirectionalLight(NIGHT ? THEME.sunColor : 0xffc890, NIGHT ? 0.9 : 2.2);
   key.position.set(SUN.x, SUN.y, -0.15);
   stage.add(key);
   const cam = new THREE.OrthographicCamera(-0.27, 0.27, 1.0, -0.04, 0.1, 10);

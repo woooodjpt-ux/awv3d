@@ -58,6 +58,7 @@
       #sheet { display: flex; align-items: center; gap: 44px; }
       #big { text-align: center; }
       #big h1 { margin: 0; font-size: 26px; letter-spacing: .14em; }
+      #where { font-size: 14px; font-weight: 700; opacity: .85; }
       #who { font-size: 16px; opacity: .9; }
       #total { font-size: 54px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
       #best { font-size: 16px; font-weight: 700; }
@@ -75,6 +76,10 @@
       #home-best { color: #ffd75e; min-height: 1.4em; }
       #home #start { margin: 12px 0 16px; padding: 16px 64px; font-size: 24px; border-radius: 40px; }
       #home > div > div { display: flex; justify-content: center; gap: 12px; }
+      .panel .pick { display: inline-flex; gap: 4px; padding: 4px; border-radius: 24px; background: rgba(12,26,46,.6); }
+      .panel .pick button { padding: 8px 16px; border-radius: 20px; background: none; font-size: 14px; white-space: nowrap; opacity: .8; }
+      .panel .pick button[aria-pressed="true"] { background: #fff; color: #14263e; text-shadow: none; opacity: 1; }
+      #home #stages { width: fit-content; margin: 6px auto 0; gap: 4px; }
       #home .sub { padding: 11px 16px; font-size: 14px; white-space: nowrap; background: rgba(12,26,46,.6); }
       #home #full { margin-top: 12px; }
       #home #tilt { margin: 12px 0 0; padding: 7px 14px; border-radius: 12px; background: rgba(12,26,46,.7); font-size: 14px; }
@@ -87,7 +92,9 @@
       #how p { margin: 8px 0 12px; font-size: 13px; line-height: 1.6; opacity: .85; }
       #ranking { background: none; justify-content: flex-end; align-items: center; }
       #board { box-sizing: border-box; display: flex; flex-direction: column; width: min(50%, 430px); height: min(88%, 520px); margin-right: max(16px, env(safe-area-inset-right)); padding: 14px 18px; border-radius: 20px; background: rgba(12,26,46,.72); text-align: center; }
-      #board h2 { margin: 0 0 8px; font-size: 20px; letter-spacing: .1em; }
+      #board-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+      #board h2 { margin: 0; font-size: 20px; letter-spacing: .1em; }
+      #board .pick button { padding: 6px 12px; font-size: 13px; }
       #rank-note { margin: auto; font-size: 15px; font-weight: 700; line-height: 1.7; }
       #rank-note:empty, #my-rank:empty { display: none; }
       #ranks { flex: 1; min-height: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; }
@@ -144,7 +151,12 @@
         #closet .rack button { width: 30px; height: 30px; }
         #dressed { padding: 7px 26px; font-size: 14px; }
         #board { height: 94%; padding: 8px 16px; }
-        #board h2 { margin-bottom: 4px; font-size: 17px; }
+        #board-top { margin-bottom: 4px; }
+        #board h2 { font-size: 17px; }
+        #board .pick button { padding: 4px 10px; font-size: 12px; }
+        .panel .pick { padding: 3px; }
+        #home .pick button { padding: 5px 14px; font-size: 13px; }
+        #home #stages { margin-top: 3px; }
         #board .row { margin-top: 6px; }
         #board button { padding: 7px 22px; }
         #result { gap: 8px; }
@@ -182,7 +194,7 @@
     <div id="trick"><b></b><span></span></div>
     <div id="result" class="panel">
       <div id="sheet">
-        <div id="big"><h1>GOAL!</h1><div id="who"></div><div id="total"></div><div id="best"></div></div>
+        <div id="big"><h1>GOAL!</h1><div id="where"></div><div id="who"></div><div id="total"></div><div id="best"></div></div>
         <table id="parts">
           <tr><td>滑った距離</td><td id="p-distance-n"></td><td id="p-distance"></td></tr>
           <tr><td>技</td><td id="p-tricks-n"></td><td id="p-tricks"></td></tr>
@@ -197,6 +209,7 @@
       <h1>AWV 3D</h1>
       <p id="rider-name"></p>
       <p id="home-best"></p>
+      <div id="stages" class="pick" role="group" aria-label="ステージ"></div>
       <button id="start">滑る</button>
       <div><button id="show-ranking" class="sub">ランキング</button><button id="wear" class="sub">着せ替え</button><button id="home-rename" class="sub">名前を変える</button></div>
       <button id="full" class="sub" hidden>全画面で遊ぶ</button>
@@ -212,7 +225,7 @@
       <p>X などのアプリの中で開いているときは、先に Safari で開いてください。<br />名前と自己ベストは、新しく始まります。</p>
       <button id="guide-close">閉じる</button>
     </div></div>
-    <div id="ranking" class="panel"><div id="board"><h2>ランキング</h2><p id="rank-note"></p><ol id="ranks"></ol><div id="my-rank"></div><div class="row"><button id="rank-again" class="sub">もう一度</button><button id="rank-close">閉じる</button></div></div></div>
+    <div id="ranking" class="panel"><div id="board"><div id="board-top"><h2>ランキング</h2><div id="boards" class="pick" role="group" aria-label="ステージ"></div></div><p id="rank-note"></p><ol id="ranks"></ol><div id="my-rank"></div><div class="row"><button id="rank-again" class="sub">もう一度</button><button id="rank-close">閉じる</button></div></div></div>
     <div id="dress" class="panel"><div id="closet"><div id="racks"></div><button id="dressed">決定</button></div></div>
     <div id="naming" class="panel"><form><label for="name">名前を決めよう<small>ランキングでみんなに見えるので、ニックネームがおすすめ</small></label><input id="name" placeholder="名前を入れてね" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" /><button>決定</button></form></div>
     <div id="loading">雪山を準備中…</div>

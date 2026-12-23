@@ -3,7 +3,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../game/config.ts';
 import { course } from '../game/course.ts';
 import { baseAt, heightAt, railTop } from '../game/terrain.ts';
+import { createFairyLights, neon, selfLit } from './lamps.ts';
 import { HIGH } from './quality.ts';
+import { NIGHT } from './theme.ts';
 
 export interface Kinds { geos: THREE.BufferGeometry[]; mat: THREE.Material }
 
@@ -36,7 +38,9 @@ export function createObstacles(scene: THREE.Scene, trees: Kinds, rocks: Kinds) 
         const y = baseAt(o.x, o.d) + o.s * (tree ? -0.03 : 0.1);
         return m.compose(new THREE.Vector3(o.x, y, -o.d), q, new THREE.Vector3(o.s, o.s * (tree ? 1 : 0.85), o.s)).clone();
       });
-      return { mesh, list, place };
+      // 夜は、よける木がすべて電球で光る
+      const lights = kind === 'tree' ? createFairyLights(scene, mesh, 1) : null;
+      return { mesh, list, place, lights };
     });
   });
   let done = NaN;
@@ -45,13 +49,14 @@ export function createObstacles(scene: THREE.Scene, trees: Kinds, rocks: Kinds) 
       const cell = Math.floor(d / 10);
       if (cell === done) return;
       done = cell;
-      for (const { mesh, list, place } of sets) {
+      for (const { mesh, list, place, lights } of sets) {
         let n = 0;
         list.forEach((o, i) => {
           if (o.d > d - BEHIND && o.d < d + AHEAD && n < MAX) mesh.setMatrixAt(n++, place[i]!);
         });
         mesh.count = n;
         mesh.instanceMatrix.needsUpdate = true;
+        lights?.sync();
       }
     },
   };
@@ -63,7 +68,7 @@ export function createKickers(scene: THREE.Scene, snow: THREE.MeshStandardMateri
   const W = CONFIG.kickerHalf + CONFIG.kickerSide;
   const white = new THREE.Color(1, 1, 1);
   const blue = new THREE.Color(0.05, 0.22, 0.62);
-  const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide });
+  const cloth = selfLit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }), 0.3);
   const COLS = 76;
   const ROWS = 48;
   for (const k of course.kickers) {
@@ -111,6 +116,14 @@ export function createKickers(scene: THREE.Scene, snow: THREE.MeshStandardMateri
     const ramp = new THREE.Mesh(geo, snow);
     ramp.castShadow = ramp.receiveShadow = true;
     scene.add(ramp);
+    if (NIGHT) {
+      // ふちを光らせて、夜でも遠くから分かるようにする
+      const glow = new THREE.Color(0.35, 1.9, 3.6);
+      const edge = CONFIG.kickerHalf - 0.25;
+      const p = (x: number, d: number) => new THREE.Vector3(x, heightAt(x, d) + 0.06, -d);
+      for (const s of [-1, 1]) scene.add(neon(Array.from({ length: 13 }, (_, i) => p(k.x + s * edge, k.d + 0.3 + (i / 12) * (L - 0.5))), glow));
+      scene.add(neon(Array.from({ length: 13 }, (_, i) => p(k.x + (i / 6 - 1) * edge, k.d + L - 0.2)), glow));
+    }
 
     const parts: THREE.BufferGeometry[] = [];
     for (const s of [-1, 1])
@@ -133,8 +146,8 @@ export function createKickers(scene: THREE.Scene, snow: THREE.MeshStandardMateri
 
 /** レール：雪に立てた鉄の手すり。入り口は低く曲げ、オレンジの旗で目立たせる */
 export function createRails(scene: THREE.Scene): void {
-  const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.55 });
-  const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide });
+  const steel = selfLit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.55 }), 0.5);
+  const cloth = selfLit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }), 0.3);
   const top = new THREE.Color(0.95, 0.3, 0.04);
   const post = new THREE.Color(0.1, 0.12, 0.15);
   const R = 0.055;
@@ -165,6 +178,7 @@ export function createRails(scene: THREE.Scene): void {
       flag.computeVertexNormals();
       flags.push(at(paint(flag, top), x + s * 0.5, y + 3.25, -d));
     }
+    if (NIGHT) scene.add(neon(Array.from({ length: L / 2 + 1 }, (_, i) => new THREE.Vector3(r.x, railTop(r, r.d + i * 2) - R * 2.6, -(r.d + i * 2))), new THREE.Color(3.4, 1.2, 0.25), 0.03));
     for (const mesh of [new THREE.Mesh(mergeGeometries(parts), steel), new THREE.Mesh(mergeGeometries(flags), cloth)]) {
       mesh.castShadow = mesh.receiveShadow = true;
       scene.add(mesh);
@@ -174,7 +188,7 @@ export function createRails(scene: THREE.Scene): void {
 
 /** 旗門：赤と青が交互のポール。触れるとしなって戻る */
 export function createGates(scene: THREE.Scene) {
-  const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide });
+  const cloth = selfLit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide }), 0.9);
   const kinds = [new THREE.Color(0.78, 0.03, 0.03), new THREE.Color(0.02, 0.13, 0.7)].map((color) => {
     const pole = paint(new THREE.CylinderGeometry(0.042, 0.048, 2.5, 10), color);
     const band = paint(new THREE.CylinderGeometry(0.05, 0.05, 0.22, 10), new THREE.Color(0.9, 0.9, 0.88));
@@ -247,7 +261,7 @@ export function createGoal(scene: THREE.Scene): void {
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
-  const banner = new THREE.Mesh(new THREE.BoxGeometry(HALF * 2, TALL, 0.14), new THREE.MeshStandardMaterial({ map, roughness: 0.8, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.28 }));
+  const banner = new THREE.Mesh(new THREE.BoxGeometry(HALF * 2, TALL, 0.14), new THREE.MeshStandardMaterial({ map, roughness: 0.8, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: NIGHT ? 1.3 : 0.28 }));
   banner.position.set(0, level + LOW + TALL / 2, -D);
 
   const metal = new THREE.Color(0.1, 0.11, 0.13);

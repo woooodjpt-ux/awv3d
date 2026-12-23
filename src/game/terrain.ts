@@ -1,6 +1,7 @@
 import { CONFIG } from './config.ts';
 import { kickerAt, type Rail } from './course.ts';
 import { valueNoise } from './noise.ts';
+import { stage } from './stages.ts';
 
 const ridge = (x: number, y: number, seed: number) => 1 - Math.abs(valueNoise(x, y, seed) * 2 - 1);
 
@@ -12,7 +13,7 @@ export const railTop = (r: Rail, d: number): number => (baseAt(r.x, d - 4) + bas
 
 /** ジャンプ台を除いた雪面の高さ。x は左右、d はスタートから下った距離。右は山の斜面、左は谷に落ちていく */
 export function baseAt(x: number, d: number): number {
-  const s = CONFIG.seed;
+  const s = stage.land;
   let h = -d * Math.tan(CONFIG.slope);
   h += (valueNoise(x / 26, d / 34, s) - 0.5) * 2.6;
   h += (valueNoise(x / 7, d / 9, s + 1) - 0.5) * 0.4;

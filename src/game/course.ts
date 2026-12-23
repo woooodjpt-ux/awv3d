@@ -1,5 +1,6 @@
 import { CONFIG } from './config.ts';
 import { hash } from './noise.ts';
+import { setStage, stage, type Stage } from './stages.ts';
 
 export interface Kicker { x: number; d: number } // d は坂の始まり。台の先は d + kickerLength
 export interface Obstacle { kind: 'tree' | 'rock'; x: number; d: number; s: number; r: number; top: number; turn: number }
@@ -11,21 +12,21 @@ export interface Course { rails: Rail[]; kickers: Kicker[]; gates: Gate[]; obsta
  * 同じシードなら同じコース。
  * 先に「必ず通れる道」を決め、ジャンプ台はその上に、木と岩はその外に置く
  */
-export function buildCourse(seed: number): Course {
+export function buildCourse(seed: number, plan: Stage = stage): Course {
   let n = 0;
   const rnd = () => hash(n++, 7, seed * 31 + 900);
   const points = [{ d: -100, x: 0 }, { d: CONFIG.firstObstacle, x: 0 }];
   const kickers: Kicker[] = [];
   const gates: Gate[] = [];
   const rails: Rail[] = [];
-  let feature = 0; // 台、レール、台、台、レール、台…の順に置く
+  let feature = 0;
   let run = 0;
   const last = CONFIG.goal - CONFIG.goalClear;
   let d: number = CONFIG.firstObstacle;
   let x = 0;
   let turns = 1; // 次のジャンプ台までに曲がる回数
   while (d < last) {
-    if (run < CONFIG.slaloms.length && d > CONFIG.slaloms[run]! * CONFIG.goal) {
+    if (run < plan.slaloms.length && d > plan.slaloms[run]! * CONFIG.goal) {
       // 旗門の区間：道がポールの間を左右交互に通る
       const mid = x * 0.5;
       const first = rnd() < 0.5 ? -1 : 1;
@@ -46,7 +47,7 @@ export function buildCourse(seed: number): Course {
       x = Math.max(-CONFIG.laneMax, Math.min(CONFIG.laneMax, x + way * len * (0.08 + rnd() * 0.11)));
       d += len;
       points.push({ d, x });
-    } else if (feature % 3 === 1) {
+    } else if (plan.features[feature % plan.features.length] === 'rail') {
       const start = d + 24;
       const end = start + CONFIG.railLength + 20;
       if (end > last) break;
@@ -56,7 +57,7 @@ export function buildCourse(seed: number): Course {
       d = end;
       points.push({ d, x });
       feature++;
-      turns = 1 + Math.floor(rnd() * 2);
+      turns = 1 + Math.floor(rnd() * plan.turns);
     } else {
       const start = d + 14;
       const end = start + CONFIG.kickerLength + CONFIG.landing;
@@ -65,7 +66,7 @@ export function buildCourse(seed: number): Course {
       d = end;
       points.push({ d, x });
       feature++;
-      turns = 1 + Math.floor(rnd() * 2);
+      turns = 1 + Math.floor(rnd() * plan.turns);
     }
   }
   points.push({ d: 1e6, x });
@@ -86,7 +87,7 @@ export function buildCourse(seed: number): Course {
   const obstacles: Obstacle[] = [];
   for (let row = CONFIG.firstObstacle; row < last; row += CONFIG.obstacleGap) {
     const hard = row / CONFIG.goal; // 進むほど、数が増えて道が狭くなる
-    if (rnd() > 0.45 + hard * 0.45) continue;
+    if (rnd() > plan.crowd[0] + hard * plan.crowd[1]) continue;
     const at = row + rnd() * CONFIG.obstacleGap;
     const tree = rnd() < 0.6;
     const s = tree ? 5 + rnd() * 4.5 : 0.9 + rnd() * 1.1;
@@ -106,10 +107,14 @@ export function buildCourse(seed: number): Course {
   return { kickers, gates, rails, obstacles, lane };
 }
 
-export let course = buildCourse(CONFIG.seed);
-/** 別のコースに切り替える */
-export const useCourse = (seed: number) => {
+export let course = buildCourse(stage.seed);
+/** 別のステージや、別の並びのコースに切り替える */
+export const useCourse = (seed = stage.seed) => {
   course = buildCourse(seed);
+};
+export const useStage = (id: string, seed?: number) => {
+  setStage(id);
+  useCourse(seed);
 };
 
 /** ジャンプ台の分だけ雪面が高くなる量。進むほど反り上がり、先で切れ落ちる */

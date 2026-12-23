@@ -7,7 +7,7 @@ import { heightAt, railTop } from '../../src/game/terrain.ts';
 
 const DT = 1 / 120;
 const none: Input = { steer: 0, lean: 0, jump: false, spin: false, grab: false };
-afterEach(() => useCourse(CONFIG.seed));
+afterEach(() => useCourse());
 
 /** レールの before m 手前、横に side m ずれた所で跳ぶ */
 const hop = (index: number, before: number, side: number, speed: number, charge: number, input: (t: number) => Partial<Input> = () => ({})) => {

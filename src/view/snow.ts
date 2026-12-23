@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { baseAt } from '../game/terrain.ts';
-import { NOISE_GLSL, SUN } from './atmosphere.ts';
+import { NOISE_GLSL } from './atmosphere.ts';
 import { HIGH } from './quality.ts';
+import { SUN_GLSL, THEME } from './theme.ts';
 
 /** 雪の見え方：写真の凹凸、昔の滑り跡、きらめき */
 export function createSnowMaterial(nor: THREE.Texture, rough: THREE.Texture, vertexColors = false): THREE.MeshStandardMaterial {
@@ -61,8 +62,8 @@ export function createSnowMaterial(nor: THREE.Texture, rough: THREE.Texture, ver
         float lit = clamp(reflectedLight.directDiffuse.r * .9, 0., 1.);
         // 雪の中を通った光で、影の際がほんのり暖かくなる
         vec3 vDir = normalize(vW - cameraPosition);
-        vec3 sunD = vec3(${SUN.x.toFixed(4)}, ${SUN.y.toFixed(4)}, ${SUN.z.toFixed(4)});
-        outgoingLight += vec3(1., .62, .34) * pow(max(dot(vDir, sunD), 0.), 5.) * lit * .30;
+        vec3 sunD = ${SUN_GLSL};
+        outgoingLight += ${THEME.glow} * pow(max(dot(vDir, sunD), 0.), 5.) * lit * .30;
         // 氷の粒のきらめき
         float cell = ${HIGH ? '95.' : '60.'};
         vec2 gp = floor(vW.xz * cell);
@@ -70,7 +71,7 @@ export function createSnowMaterial(nor: THREE.Texture, rough: THREE.Texture, ver
         vec3 gn = normalize(nW + (vec3(h21(gp+3.), h21(gp+7.), h21(gp+13.)) - .5) * 1.5);
         float gl = pow(max(dot(gn, normalize(sunD - vDir)), 0.), 260.) * step(.82, g);
         vec2 gf = fract(vW.xz * cell) - .5;
-        outgoingLight += vec3(1., .86, .68) * gl * 26. * lit * smoothstep(.5, .1, length(gf)) * exp(-dist / 9.);
+        outgoingLight += ${THEME.glint} * gl * 26. * lit * smoothstep(.5, .1, length(gf)) * exp(-dist / 9.);
         #include <opaque_fragment>`,
       );
   };

@@ -30,7 +30,7 @@ const ride = (lean: (d: number) => number) => {
   return { s, crashes, flights, longest };
 };
 
-afterEach(() => useCourse(CONFIG.seed));
+afterEach(() => useCourse());
 
 describe('コース', () => {
   it('同じシードなら同じ、違うシードなら違う', () => {

@@ -1,12 +1,13 @@
+import type { Stage } from './stages.ts';
 import { readLook, type Look } from './wardrobe.ts';
 
 // 自己ベストと名前、服、音の設定を、遊んだ機械の中だけに保存する。キーの名前は変えない
-const BEST = 'awv3d_best';
 const NAME = 'awv3d_name';
 const LOOK = 'awv3d_look';
 const SOUND = 'awv3d_sound';
 const ID = 'awv3d_id'; // ランキングで自分の行を見分ける、でたらめな文字
-const SENT = 'awv3d_sent'; // 最後に送った点と名前
+const STAGE = 'awv3d_stage'; // 最後に選んだステージ
+// 自己ベストと、最後に送った点は、ステージごとに分ける（名前は stages.ts）
 export const NAME_MAX = 10;
 
 // 保存できない設定のブラウザでも、遊べるようにする
@@ -40,8 +41,8 @@ export const saveName = (name: string) => {
   if (n) set(NAME, n);
 };
 
-export const loadBest = () => {
-  const n = Number(get(BEST));
+export const loadBest = (of: Stage) => {
+  const n = Number(get(of.best));
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 };
 let id = '';
@@ -54,8 +55,10 @@ export const loadId = () => {
   }
   return id;
 };
-export const loadSent = () => get(SENT) ?? '';
-export const saveSent = (mark: string) => set(SENT, mark);
+export const loadSent = (of: Stage) => get(of.sent) ?? '';
+export const saveSent = (of: Stage, mark: string) => set(of.sent, mark);
+export const loadStage = () => get(STAGE);
+export const saveStage = (id: string) => set(STAGE, id);
 export const loadLook = () => readLook(get(LOOK));
 export const saveLook = (look: Look) => set(LOOK, JSON.stringify(look));
 
@@ -64,4 +67,4 @@ export const loadSound = () => {
   return m === 'sfx' || m === 'off' ? m : 'all';
 };
 export const saveSound = (mode: string) => set(SOUND, mode);
-export const saveBest = (points: number) => set(BEST, String(points));
+export const saveBest = (of: Stage, points: number) => set(of.best, String(points));

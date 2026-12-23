@@ -4,20 +4,24 @@ import { loadRanking, rankOf, ready as rankingReady, sendBest } from './net/rank
 import { CONFIG } from './game/config.ts';
 import { createScore, total, track } from './game/scoring.ts';
 import { createState, step } from './game/sim.ts';
-import { cleanName, loadBest, loadId, loadLook, loadName, loadSound, saveBest, saveLook, saveName, saveSound } from './game/storage.ts';
+import { cleanName, loadBest, loadId, loadLook, loadName, loadSound, saveBest, saveLook, saveName, saveSound, saveStage } from './game/storage.ts';
+import { STAGES, stage, type Stage } from './game/stages.ts';
 import { pick, SLOTS, WARDROBE } from './game/wardrobe.ts';
 import { baseAt, heightAt, railTop } from './game/terrain.ts';
 import { createControls } from './input/controls.ts';
-import { createCloudSea, createSky, installHaze, SUN } from './view/atmosphere.ts';
+import { createCloudSea, createSky, installHaze } from './view/atmosphere.ts';
 import { course } from './game/course.ts';
 import { createGates, createGoal, createKickers, createObstacles, createRails } from './view/course.ts';
+import { createLamps, installLamps, twinkle } from './view/lamps.ts';
 import { createPost } from './view/post.ts';
 import { HIGH, Q } from './view/quality.ts';
 import { createRider } from './view/rider.ts';
 import { createMountains, createRocks, createTrees } from './view/scenery.ts';
 import { createSnow, createSnowMaterial } from './view/snow.ts';
 import { createDust, createPowder, createTrail } from './view/spray.ts';
+import { SUN, THEME } from './view/theme.ts';
 
+const loading = document.getElementById('loading')!;
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(1);
@@ -28,10 +32,11 @@ renderer.info.autoReset = false;
 const CLOUDS = -330;
 const scene = new THREE.Scene();
 installHaze(scene);
+installLamps();
 const camera = new THREE.PerspectiveCamera(60, 2, 0.25, 12000);
 createSky(renderer, scene);
 
-const sun = new THREE.DirectionalLight(0xffc48a, 6.2);
+const sun = new THREE.DirectionalLight(THEME.sunColor, THEME.sunPower);
 sun.castShadow = true;
 sun.shadow.mapSize.set(Q.shadow, Q.shadow);
 const REACH = HIGH ? 52 : 40;
@@ -65,6 +70,7 @@ const pointScale = { value: 1 };
 const powder = createPowder(scene, pointScale);
 const dust = createDust(scene, pointScale);
 const trail = createTrail(scene);
+createLamps(scene, pointScale);
 const controls = createControls();
 const state = createState();
 const score = createScore();
@@ -344,6 +350,7 @@ function draw(dt: number) {
   clouds.offset.value.set(camera.position.x, camera.position.z);
   clouds.time.value = t;
   dust.value = t;
+  twinkle(home || dressing ? performance.now() / 1000 : t);
 
   // 影の範囲は進む先に寄せ、影の画素の目に合わせてちらつきを防ぐ
   const focus = ground(ax * 0.6, ad + REACH * 0.62);
@@ -449,12 +456,13 @@ function showResult() {
   shown = true;
   shownAt = state.time;
   const sum = total(score);
-  const old = loadBest();
+  const old = loadBest(stage);
   const isNew = sum > old;
-  if (isNew) saveBest(sum);
+  if (isNew) saveBest(stage, sum);
   void sendBest();
   sound.goal(isNew);
   const put = (id: string, text: string) => ($(id).textContent = text);
+  put('where', stage.name);
   put('who', name);
   put('total', sum.toLocaleString());
   put('best', !isNew ? `自己ベスト ${old.toLocaleString()}` : old ? `自己ベスト更新！（前は ${old.toLocaleString()}）` : 'はじめての記録！');
@@ -490,7 +498,7 @@ const refresh = () => {
   document.body.classList.toggle('paused', paused);
   document.body.classList.toggle('menu', home || dressing);
   $('rider-name').textContent = $('who').textContent = name;
-  const best = loadBest();
+  const best = loadBest(stage);
   $('home-best').textContent = best ? `自己ベスト ${best.toLocaleString()}` : '';
 };
 let used: KeyboardEvent | null = null;
@@ -504,6 +512,27 @@ const start = () => {
   refresh();
 };
 $('start').addEventListener('click', start);
+
+/** ステージの名前のボタンを並べる */
+const stageButtons = (box: HTMLElement, choose: (s: Stage) => void) => {
+  const buttons = STAGES.map((s) => {
+    const b = document.createElement('button');
+    b.textContent = s.name;
+    b.dataset.stage = s.id;
+    b.addEventListener('click', () => choose(s));
+    return b;
+  });
+  box.append(...buttons);
+  return (now: Stage) => buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.stage === now.id)));
+};
+// ステージを変えるときは、読み込み直して作り直す。前の景色の分の重さを、スマホに残さないため
+stageButtons($('stages'), (s) => {
+  if (s === stage) return;
+  saveStage(s.id);
+  $('stages').inert = true;
+  document.body.append(loading);
+  location.reload();
+})(stage);
 const look = loadLook();
 rider.setLook(look);
 const racks = $('racks');
@@ -621,6 +650,12 @@ $('guide-close').addEventListener('click', () => setGuide(false));
 
 // ランキング：みんなの名前と、一番いい点
 const note = $('rank-note');
+let board = stage; // 見ているランキングのステージ
+const markBoard = stageButtons($('boards'), (s) => {
+  if (s === board) return;
+  board = s;
+  void fillRanking();
+});
 const rankRow = (tag: string, place: number | string, who: string, points: number) => {
   const row = document.createElement(tag);
   for (const [cls, text] of [['place', `${place}`], ['who', who], ['pts', points.toLocaleString()]] as const) {
@@ -634,6 +669,7 @@ const rankRow = (tag: string, place: number | string, who: string, points: numbe
 let asked = 0;
 async function fillRanking() {
   const ask = ++asked;
+  markBoard(board);
   const list = $('ranks');
   const mine = $('my-rank');
   list.replaceChildren();
@@ -642,7 +678,7 @@ async function fillRanking() {
   if (!rankingReady) return void (note.textContent = 'ランキングは準備中です');
   note.textContent = '読み込み中…';
   try {
-    const all = await loadRanking();
+    const all = await loadRanking(board);
     if (ask !== asked) return;
     note.textContent = all.length ? '' : 'まだ記録がありません。一番乗りになろう！';
     for (const e of all) {
@@ -653,7 +689,7 @@ async function fillRanking() {
       list.append(row);
     }
     // 表に入っていないときは、自分の点を下に出す
-    const best = loadBest();
+    const best = loadBest(board);
     if (best && !all.some((e) => e.id === loadId())) mine.append(...rankRow('div', '―', name, best).children);
     list.querySelector('.me')?.scrollIntoView({ block: 'nearest' });
   } catch {
@@ -667,6 +703,7 @@ const setRanking = (on: boolean) => {
   ranking = on;
   (document.activeElement as HTMLElement | null)?.blur();
   refresh();
+  board = stage;
   if (on) void fillRanking();
 };
 $('show-ranking').addEventListener('click', () => setRanking(true));
@@ -756,7 +793,7 @@ function frame(now: number) {
   sound.hush(waiting);
   if (!waiting) keepSmooth(raw);
   draw(waiting ? 0 : Math.min(0.05, raw));
-  Object.assign(window, { __awv: { state, score, sound: sound.state, song: sound.song, layers: sound.layers, gate: course.gates[0], rail: course.rails[0], ratio, high: HIGH, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } });
+  Object.assign(window, { __awv: { stage: stage.id, state, score, sound: sound.state, song: sound.song, layers: sound.layers, gate: course.gates[0], rail: course.rails[0], ratio, high: HIGH, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } });
 }
 
 if (loadName() === null) askName();
@@ -764,6 +801,6 @@ refresh();
 void sendBest();
 // 最初の1枚を描いて準備を済ませてから、滑り出す
 draw(0);
-document.getElementById('loading')!.remove();
+loading.remove();
 last = performance.now();
 requestAnimationFrame(frame);

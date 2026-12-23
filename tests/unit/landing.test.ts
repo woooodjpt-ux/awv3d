@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CONFIG } from '../../src/game/config.ts';
 import { course, useCourse } from '../../src/game/course.ts';
 import { createState, step, type Input } from '../../src/game/sim.ts';
 
@@ -8,7 +7,7 @@ const DT = 1 / 120;
 beforeAll(() => {
   course.obstacles.length = course.kickers.length = 0;
 });
-afterAll(() => useCourse(CONFIG.seed));
+afterAll(() => useCourse());
 
 /** いろいろな長さで回転を押し、転んだ割合を調べる。early は、着地の何秒前に離すか（0 なら着地まで押しっぱなし） */
 const falls = (early: number) => {

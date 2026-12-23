@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { heightAt } from '../game/terrain.ts';
-import { NOISE_GLSL, SUN } from './atmosphere.ts';
+import { NOISE_GLSL } from './atmosphere.ts';
 import { Q } from './quality.ts';
-
-const SUN_G = `vec3(${SUN.x.toFixed(4)}, ${SUN.y.toFixed(4)}, ${SUN.z.toFixed(4)})`;
+import { SUN_GLSL, THEME } from './theme.ts';
 
 /** 舞い上がる粉雪。朝日が透けて光る */
 export function createPowder(scene: THREE.Scene, scale: { value: number }) {
@@ -33,9 +32,9 @@ export function createPowder(scene: THREE.Scene, scale: { value: number }) {
         if (vI.x > .3) n = .5; // 小さな粒は丸く
         float a = smoothstep(1., .1, r + (n - .5) * .7) * vI.x;
         if (a < .004) discard;
-        float thru = pow(max(dot(normalize(vRel), ${SUN_G}), 0.), 3.);
+        float thru = pow(max(dot(normalize(vRel), ${SUN_GLSL}), 0.), 3.);
         vec3 c = vec3(.62,.72,.92) * .85 + vec3(1.35,.98,.68) * (.42 + thru * .75) * (.55 + n * .7);
-        c = min(c, vec3(1.25, 1.16, 1.08));
+        c = min(c, vec3(1.25, 1.16, 1.08)) * ${THEME.powder};
         gl_FragColor = vec4(c, a);
       }`,
     transparent: true,
@@ -110,11 +109,11 @@ export function createDust(scene: THREE.Scene, scale: { value: number }): { valu
         w = mod(w - cameraPosition, size) - size*.5;
         vec4 mv = viewMatrix * vec4(w + cameraPosition, 1.);
         float tw = pow(.5 + .5*sin(time*(3.+position.x*5.) + position.y*60.), 6.);
-        float thru = pow(max(dot(normalize(w), ${SUN_G}), 0.), 4.);
-        vA = (.08 + tw*.9) * (.15 + thru*2.2) * smoothstep(8., 4., length(w)) * smoothstep(.6, 1.6, length(w));
+        float thru = pow(max(dot(normalize(w), ${SUN_GLSL}), 0.), 4.);
+        vA = (.08 + tw*.9) * (${THEME.dustBase} + thru*2.2) * smoothstep(8., 4., length(w)) * smoothstep(.6, 1.6, length(w));
         gl_Position = projectionMatrix * mv; gl_PointSize = max(1.5, .014 * scale / max(.4, -mv.z));
       }`,
-    fragmentShader: 'varying float vA; void main(){ float a = smoothstep(.5,.0,length(gl_PointCoord-.5)); gl_FragColor = vec4(vec3(2.2,1.7,1.2), a*min(vA,1.)); }',
+    fragmentShader: `varying float vA; void main(){ float a = smoothstep(.5,.0,length(gl_PointCoord-.5)); gl_FragColor = vec4(${THEME.dust}, a*min(vA,1.)); }`,
     transparent: true,
     depthWrite: false,
   });

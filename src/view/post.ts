@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { SUN } from './atmosphere.ts';
 import { HIGH, Q } from './quality.ts';
+import { SUN, THEME } from './theme.ts';
 
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 const quad = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) =>
@@ -71,14 +71,14 @@ export function createPost(renderer: THREE.WebGLRenderer) {
       vec2 o = vUv - .5;
       float ca = dot(o,o) * .0022;
       vec3 c = vec3(texture2D(map, vUv + o*ca).r, texture2D(map, vUv).g, texture2D(map, vUv - o*ca).b);
-      c += texture2D(rays, vUv).rgb * .26;
+      c += texture2D(rays, vUv).rgb * ${THEME.rays};
       // レンズに入る光
       vec2 ghost = -(sun - .5);
       for (int i = 1; i < 4; i++) {
         vec2 g = (o - ghost * float(i) * .33) * vec2(aspect, 1.);
-        c += vec3(.10,.055,.03) * smoothstep(.045 * float(i), .0, length(g)) * power * .35;
+        c += vec3(.10,.055,.03) * smoothstep(.045 * float(i), .0, length(g)) * power * .35 * ${THEME.flare};
       }
-      c = aces(c * .92);
+      c = aces(c * ${THEME.exposure});
       c = mix(c, c*c*(3.-2.*c), .42);
       c = mix(vec3(dot(c, vec3(.2126,.7152,.0722))), c, 1.10);
       c *= 1. - dot(o,o) * .62;

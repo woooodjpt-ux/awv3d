@@ -10,6 +10,17 @@
         "score": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 3000000 && (!data.exists() || newData.val() >= data.val())" },
         "$other": { ".validate": false }
       }
+    },
+    "scores_night": {
+      ".read": true,
+      ".indexOn": ["score"],
+      "$id": {
+        ".write": "newData.exists() && $id.matches(/^[0-9a-f]{24}$/)",
+        ".validate": "newData.hasChildren(['name', 'score'])",
+        "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40" },
+        "score": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 3000000 && (!data.exists() || newData.val() >= data.val())" },
+        "$other": { ".validate": false }
+      }
     }
   }
 }

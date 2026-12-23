@@ -15,7 +15,7 @@ const none = { steer: 0, lean: 0 };
 beforeAll(() => {
   course.obstacles.length = course.kickers.length = 0;
 });
-afterAll(() => useCourse(CONFIG.seed));
+afterAll(() => useCourse());
 
 describe('滑り', () => {
   it('何もしなくても加速し、速くなりすぎない', () => {

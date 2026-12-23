@@ -1,3 +1,4 @@
+import { STAGES, type Stage } from '../game/stages.ts';
 import { cleanName, loadBest, loadId, loadName, loadSent, saveSent } from '../game/storage.ts';
 
 // みんなの点を1か所に集める「共有ノート」（Firebase の Realtime Database）。
@@ -34,17 +35,18 @@ export function sortEntries(raw: unknown): Entry[] {
 export const rankOf = (list: Entry[], score: number) => 1 + list.filter((e) => e.score > score).length;
 
 let sending: Promise<void> | null = null;
-/** 自己ベストか名前が変わっていたら送る。つながらなければ、次の機会にまた送る */
+/** どのステージでも、自己ベストか名前が変わっていたら送る。つながらなければ、次の機会にまた送る */
 export function sendBest(): Promise<void> {
   return (sending ??= (async () => {
     try {
       for (;;) {
         const name = loadName();
-        const score = loadBest();
-        const mark = `${score}|${name}`;
-        if (!ready || name === null || !score || loadSent() === mark) return;
-        await call(`scores/${loadId()}.json`, { method: 'PUT', body: JSON.stringify({ name, score }) });
-        saveSent(mark);
+        const markOf = (s: Stage) => `${loadBest(s)}|${name}`;
+        const to = STAGES.find((s) => loadBest(s) && loadSent(s) !== markOf(s));
+        if (!ready || name === null || !to) return;
+        const mark = markOf(to);
+        await call(`${to.board}/${loadId()}.json`, { method: 'PUT', body: JSON.stringify({ name, score: loadBest(to) }) });
+        saveSent(to, mark);
       }
     } catch {
       /* つながらなくても、ゲームは続けられる */
@@ -54,7 +56,7 @@ export function sendBest(): Promise<void> {
   }));
 }
 
-export async function loadRanking(): Promise<Entry[]> {
+export async function loadRanking(of: Stage): Promise<Entry[]> {
   await sendBest();
-  return sortEntries(await call(`scores.json?orderBy=${encodeURIComponent('"score"')}&limitToLast=${SHOWN}`));
+  return sortEntries(await call(`${of.board}.json?orderBy=${encodeURIComponent('"score"')}&limitToLast=${SHOWN}`));
 }
