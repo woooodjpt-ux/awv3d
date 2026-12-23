@@ -111,6 +111,9 @@
       #naming { z-index: 2; justify-content: center; align-items: flex-start; padding-top: max(26px, env(safe-area-inset-top)); }
       #naming form { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; max-width: 460px; }
       #naming label { width: 100%; text-align: center; font-size: 18px; font-weight: 700; }
+      #naming label small { display: block; margin-top: 4px; font-size: 13px; font-weight: 500; opacity: .9; }
+      #naming input::placeholder { color: rgba(255,255,255,.6); font-size: 16px; font-weight: 500; }
+      #naming button:disabled { opacity: .4; }
       #naming input { width: 210px; padding: 10px 16px; border: 2px solid rgba(255,255,255,.8); border-radius: 14px; background: rgba(12,26,46,.65); color: #fff; font: inherit; font-size: 20px; font-weight: 700; text-align: center; -webkit-user-select: text; user-select: text; }
       .done .act { display: none; }
       #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #16243a; color: #f4e6d4; font-size: 18px; letter-spacing: .1em; }
@@ -197,7 +200,7 @@
     </div></div>
     <div id="ranking" class="panel"><div id="board"><h2>ランキング</h2><p id="rank-note"></p><ol id="ranks"></ol><div id="my-rank"></div><div class="row"><button id="rank-again" class="sub">もう一度</button><button id="rank-close">閉じる</button></div></div></div>
     <div id="dress" class="panel"><div id="closet"><div id="racks"></div><button id="dressed">決定</button></div></div>
-    <div id="naming" class="panel"><form><label for="name">名前を決めよう</label><input id="name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" /><button>決定</button></form></div>
+    <div id="naming" class="panel"><form><label for="name">名前を決めよう<small>ランキングでみんなに見えるので、ニックネームがおすすめ</small></label><input id="name" placeholder="名前を入れてね" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" /><button>決定</button></form></div>
     <div id="loading">雪山を準備中…</div>
     <div id="rotate">📱↻<br />スマホを横にしてね</div>
     <script type="module" src="/src/main.ts"></script>

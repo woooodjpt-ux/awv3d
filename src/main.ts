@@ -4,7 +4,7 @@ import { loadRanking, rankOf, ready as rankingReady, sendBest } from './net/rank
 import { CONFIG } from './game/config.ts';
 import { createScore, total, track } from './game/scoring.ts';
 import { createState, step } from './game/sim.ts';
-import { cleanName, DEFAULT_NAME, loadBest, loadId, loadLook, loadName, loadSound, saveBest, saveLook, saveName, saveSound } from './game/storage.ts';
+import { cleanName, loadBest, loadId, loadLook, loadName, loadSound, saveBest, saveLook, saveName, saveSound } from './game/storage.ts';
 import { pick, SLOTS, WARDROBE } from './game/wardrobe.ts';
 import { baseAt, heightAt, railTop } from './game/terrain.ts';
 import { createControls } from './input/controls.ts';
@@ -642,20 +642,28 @@ $('show-ranking').addEventListener('click', () => setRanking(true));
 $('rank-close').addEventListener('click', () => setRanking(false));
 $('rank-again').addEventListener('click', () => void fillRanking());
 
-// 名前：最初に一度だけ聞く。結果の画面から、いつでも変えられる
-let name = loadName() ?? DEFAULT_NAME;
+// 名前：最初に一度だけ聞く。自分で入れるまで先へ進めない。あとからいつでも変えられる
+let name = loadName() ?? '';
 let naming = false;
 const nameBox = $('name') as HTMLInputElement;
+const nameDone = document.querySelector('#naming button') as HTMLButtonElement;
+const checkName = () => {
+  nameDone.disabled = !cleanName(nameBox.value);
+};
+nameBox.addEventListener('input', checkName);
 function askName() {
   naming = true;
   nameBox.value = name;
+  checkName();
   refresh();
   if (keyboard) nameBox.select();
 }
 document.querySelector('#naming form')!.addEventListener('submit', (e) => {
   e.preventDefault();
-  saveName(nameBox.value);
-  name = cleanName(nameBox.value);
+  const typed = cleanName(nameBox.value);
+  if (!typed) return nameBox.focus();
+  saveName(typed);
+  name = typed;
   naming = false;
   nameBox.blur();
   window.scrollTo(0, 0); // スマホのキーボードでずれた画面を戻す

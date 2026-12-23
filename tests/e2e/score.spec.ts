@@ -48,7 +48,16 @@ test.describe('はじめて遊ぶとき', () => {
   test('名前を決めるまで待ち、次からは聞かず、あとで変えられる', async ({ page }) => {
     await page.goto('./');
     await expect(page.locator('#loading')).toHaveCount(0, { timeout: 30_000 });
-    await expect(page.locator('#name')).toHaveValue('YUUDAI');
+    await expect(page.locator('#name')).toHaveValue('');
+    await expect(page.locator('#naming button')).toBeDisabled();
+    // 空や空白だけでは進めない
+    for (const blank of ['', '   ', '　']) {
+      await page.locator('#name').fill(blank);
+      await expect(page.locator('#naming button')).toBeDisabled();
+      await page.locator('#name').press('Enter');
+      await expect(page.locator('#naming')).toBeVisible();
+    }
+    expect(await page.evaluate(() => localStorage.getItem('awv3d_name'))).toBeNull();
     await page.waitForTimeout(400);
     expect(await page.evaluate(() => (window as any).__awv.state.time)).toBe(0);
     await page.locator('#name').fill('');

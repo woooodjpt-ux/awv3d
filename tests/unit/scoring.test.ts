@@ -138,8 +138,8 @@ describe('点', () => {
 });
 
 describe('名前', () => {
-  it('空ならYUUDAI、長ければ10文字まで', () => {
-    expect(cleanName('  ')).toBe('YUUDAI');
+  it('見える文字がなければ空、長ければ10文字まで', () => {
+    for (const blank of ['', '  ', '　', '\u200b\u200b']) expect(cleanName(blank)).toBe('');
     expect(cleanName(' ゆう  だい ')).toBe('ゆう だい');
     expect(cleanName('あいうえおかきくけこさ')).toBe('あいうえおかきくけこ');
     expect(cleanName('🏂'.repeat(12))).toBe('🏂'.repeat(10));

@@ -25,7 +25,7 @@ export function sortEntries(raw: unknown): Entry[] {
   return Object.entries(raw)
     .flatMap(([id, v]) => {
       const { name, score } = (v ?? {}) as { name?: unknown; score?: unknown };
-      return typeof name === 'string' && typeof score === 'number' && Number.isFinite(score) && score > 0 ? [{ id, name: cleanName(name), score: Math.floor(score) }] : [];
+      return typeof name === 'string' && typeof score === 'number' && Number.isFinite(score) && score > 0 ? [{ id, name: cleanName(name) || '名無し', score: Math.floor(score) }] : [];
     })
     .sort((a, b) => b.score - a.score);
 }

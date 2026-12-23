@@ -7,7 +7,6 @@ const LOOK = 'awv3d_look';
 const SOUND = 'awv3d_sound';
 const ID = 'awv3d_id'; // ランキングで自分の行を見分ける、でたらめな文字
 const SENT = 'awv3d_sent'; // 最後に送った点と名前
-export const DEFAULT_NAME = 'YUUDAI';
 export const NAME_MAX = 10;
 
 // 保存できない設定のブラウザでも、遊べるようにする
@@ -26,14 +25,20 @@ const set = (key: string, value: string) => {
   }
 };
 
-export const cleanName = (raw: string) => [...raw.replace(/\s+/g, ' ').trim()].slice(0, NAME_MAX).join('').trim() || DEFAULT_NAME;
+/** 前後の空白を取り、長さをそろえる。目に見える文字がなければ '' */
+export const cleanName = (raw: string) => {
+  const n = [...raw.replace(/\s+/g, ' ').trim()].slice(0, NAME_MAX).join('').trim();
+  return /[^\s\p{C}]/u.test(n) ? n : '';
+};
 
 /** まだ決めていなければ null */
 export const loadName = () => {
-  const n = get(NAME);
-  return n === null ? null : cleanName(n);
+  return cleanName(get(NAME) ?? '') || null;
 };
-export const saveName = (name: string) => set(NAME, cleanName(name));
+export const saveName = (name: string) => {
+  const n = cleanName(name);
+  if (n) set(NAME, n);
+};
 
 export const loadBest = () => {
   const n = Number(get(BEST));
